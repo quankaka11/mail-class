@@ -1,0 +1,35 @@
+# Dictionnaire d'alias et mots vides pour la reconnaissance des chantiers.
+# Từ điển bí danh và stop-words dùng để nhận diện công trình.
+#
+# - Les clés/valeurs sont normalisées automatiquement (sans accents, minuscules).
+# - Clé = ce que les partenaires écrivent ; valeur = nom du dossier chantier (sans _MI/_ME).
+# - Modifiez ce fichier puis relancez un tri : il est relu à chaque exécution.
+
+aliases:
+  grande motte: hotel mercure
+  la grande motte: hotel mercure
+  marsillargues: creche de marsillargues
+  cl sagnes: clos des sagnes
+  croix argent: croix d argent
+
+# Mots fréquents dans le BTP qui n'identifient pas un chantier (ajoutés aux mots vides par défaut).
+stopwords:
+  - lot
+  - mi
+  - me
+  - residence
+  - batiment
+  - bat
+  - chantier
+  - chantiers
+  - travaux
+  - nimes
+  - ales
+  - montpellier
+  - phase
+  - exe
+  - vrd
+  - zac
+  - "2025"
+  - "2026"
+  - "2027"
