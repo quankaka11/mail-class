@@ -80,7 +80,14 @@ def exchange_code(settings: Settings, pending: dict, callback_query: str) -> OAu
     flow = _flow(settings, scopes, state=pending["state"], code_verifier=pending["code_verifier"])
     flow.fetch_token(authorization_response=f"{settings.app_base_url}{CALLBACK_PATH}?{callback_query}")
     creds = flow.credentials
-    info = id_token.verify_oauth2_token(creds.id_token, google_requests.Request(), settings.google_client_id)
+    # Tolérance d'horloge : une horloge locale (ou Docker/WSL) en retard de quelques secondes
+    # fait échouer la vérification (« Token used too early »).
+    info = id_token.verify_oauth2_token(
+        creds.id_token,
+        google_requests.Request(),
+        settings.google_client_id,
+        clock_skew_in_seconds=60,
+    )
     if not info.get("email_verified", False):
         raise PermissionError("adresse e-mail Google non vérifiée")
     granted = list(creds.scopes or flow.oauth2session.token.get("scope", "").split())
