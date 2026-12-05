@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import events_table %}
+{% block title %}{{ t('logs.title') }}{% endblock %}
+{% block content %}
+<div class="section-head">
+  <h1>{{ t('logs.title') }}</h1>
+  <a class="btn" href="/logs.csv?{{ query|urlencode }}">⬇ {{ t('logs.export_csv') }}</a>
+</div>
+
+<form class="filters card" method="get" action="/logs">
+  <label>{{ t('logs.date_from') }}<input type="date" name="date_from" value="{{ flt.date_from or '' }}"></label>
+  <label>{{ t('logs.date_to') }}<input type="date" name="date_to" value="{{ flt.date_to or '' }}"></label>
+  <label>{{ t('col.status') }}
+    <select name="status">
+      <option value="">{{ t('logs.all_statuses') }}</option>
+      {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if flt.status == s }}>{{ t('status.' ~ s) }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>{{ t('col.chantier') }}<input type="text" name="chantier" value="{{ flt.chantier or '' }}" placeholder="{{ t('logs.chantier_placeholder') }}"></label>
+  <label class="grow">{{ t('logs.search') }}<input type="search" name="q" value="{{ flt.q or '' }}" placeholder="{{ t('logs.search_placeholder') }}"></label>
+  <div class="filter-actions">
+    <button class="btn btn-primary" type="submit">{{ t('logs.filter') }}</button>
+    <a class="btn btn-ghost" href="/logs">{{ t('logs.reset') }}</a>
+  </div>
+</form>
+
+<p class="muted">{{ t('logs.total', n=total) }}</p>
+{% if events %}{{ events_table(t, events) }}{% else %}<p class="muted card">{{ t('dashboard.no_events') }}</p>{% endif %}
+
+{% set pages = ((total + per_page - 1) // per_page) or 1 %}
+{% if pages > 1 %}
+<nav class="pager">
+  {% if page > 1 %}<a class="btn btn-sm" href="/logs?{{ dict(query, page=page-1)|urlencode }}">← {{ t('logs.prev') }}</a>{% endif %}
+  <span>{{ t('logs.page', page=page, pages=pages) }}</span>
+  {% if page < pages %}<a class="btn btn-sm" href="/logs?{{ dict(query, page=page+1)|urlencode }}">{{ t('logs.next') }} →</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

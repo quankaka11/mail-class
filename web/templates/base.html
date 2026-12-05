@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ t('app.title') }}{% endblock %} · Ghezzi</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">
+    <span class="brand-mark">G</span>
+    <span><strong>{{ t('app.title') }}</strong><small>{{ t('app.subtitle') }}</small></span>
+  </a>
+  {% if user %}
+  <nav class="nav">
+    <a href="/" class="{{ 'active' if path == '/' }}">{{ t('nav.dashboard') }}</a>
+    <a href="/logs" class="{{ 'active' if path.startswith('/logs') }}">{{ t('nav.logs') }}</a>
+    <a href="/manual" class="{{ 'active' if path.startswith('/manual') }}">{{ t('nav.manual') }}</a>
+    {% if user.is_admin %}<a href="/mailboxes" class="{{ 'active' if path.startswith('/mailboxes') }}">{{ t('nav.mailboxes') }}</a>{% endif %}
+  </nav>
+  {% endif %}
+  <div class="topbar-right">
+    <div class="langs" role="group" aria-label="Langue">
+      {% for code in langs %}<a href="{{ lang_url(code) }}" class="{{ 'active' if code == lang }}">{{ code|upper }}</a>{% endfor %}
+    </div>
+    {% if user %}
+      <span class="who" title="{{ user.email }}">{{ user.name or user.email }}</span>
+      {% if not settings.auth_disabled %}
+      <form method="post" action="/logout"><button class="btn btn-ghost btn-sm" type="submit">{{ t('nav.logout') }}</button></form>
+      {% endif %}
+    {% endif %}
+  </div>
+</header>
+
+<main class="container">
+  {% for f in flashes %}
+    <div class="flash flash-{{ f.level }}">{{ t(f.key, **f.params) }}</div>
+  {% endfor %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

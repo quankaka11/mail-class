@@ -1,0 +1,38 @@
+{% macro status_badge(t, status) -%}
+<span class="badge badge-{{ status|lower }}">{{ t('status.' ~ status) }}</span>
+{%- endmacro %}
+
+{% macro flags(t, ev) -%}
+{% for f in ev.flag_list %}<span class="flag flag-{{ f|lower }}">{{ t('flag.' ~ f) }}</span>{% endfor %}
+{%- endmacro %}
+
+{% macro reason(t, ev) -%}
+{{ t('reason.' ~ ev.reason_code, **ev.reason_params) }}
+{%- endmacro %}
+
+{% macro events_table(t, events) -%}
+<div class="table-wrap">
+<table class="table">
+  <thead><tr>
+    <th>{{ t('col.date') }}</th><th>{{ t('col.status') }}</th><th>{{ t('col.filename') }}</th>
+    <th>{{ t('col.chantier') }}</th><th>{{ t('col.doctype') }}</th><th>{{ t('col.reason') }}</th>
+  </tr></thead>
+  <tbody>
+  {% for ev in events %}
+    <tr>
+      <td class="nowrap">{{ ev.created|localtime }}</td>
+      <td>{{ status_badge(t, ev.status) }}</td>
+      <td class="file">
+        <div class="filename clamp" title="{{ ev.filename }}">{{ ev.filename or '—' }}</div>
+        {% if ev.dest_path %}<div class="dest clamp" title="{{ ev.dest_path }}">📁 {{ ev.dest_path.rsplit('/', 1)[0] }}</div>{% endif %}
+        {% if ev.subject %}<div class="subject clamp" title="{{ ev.sender }}">✉ {{ ev.subject }}</div>{% endif %}
+      </td>
+      <td>{{ ev.chantier or '—' }}</td>
+      <td>{% if ev.doctype %}<span class="doctype" title="{{ ev.doctype }}">{{ t('doctype.' ~ ev.doctype) }}</span>{% else %}—{% endif %}</td>
+      <td class="reason">{{ reason(t, ev) }} {{ flags(t, ev) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{%- endmacro %}

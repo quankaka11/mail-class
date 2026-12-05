@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "_macros.html" import events_table %}
+{% block title %}{{ t('nav.dashboard') }}{% endblock %}
+{% block content %}
+
+{% for ev in alerts %}
+<div class="banner banner-warn">
+  <span>🔔 {{ t('dashboard.alert_premier_pv', chantier=ev.chantier, file=ev.filename|truncate(60, true, '…')) }}</span>
+  <form method="post" action="/events/{{ ev.id }}/ack"><button class="btn btn-sm" type="submit">{{ t('dashboard.ack') }}</button></form>
+</div>
+{% endfor %}
+{% for mb in problems %}
+<div class="banner banner-error">
+  <span>⚠ {{ t('dashboard.mailbox_problem', email=mb.email) }}</span>
+  {% if user.is_admin %}<a class="btn btn-sm" href="/mailboxes/connect">{{ t('dashboard.reconnect') }}</a>{% endif %}
+</div>
+{% endfor %}
+{% if settings.mail_source == 'local' %}<div class="banner banner-info">{{ t('dashboard.mode_local') }}</div>{% endif %}
+{% if not settings.forward_enabled %}<div class="banner banner-info">{{ t('dashboard.dry_run') }}</div>{% endif %}
+
+<section class="hero card">
+  <div>
+    <h1>{{ t('dashboard.title') }}</h1>
+    <p class="muted">{{ t('dashboard.intro') }}</p>
+  </div>
+  <div class="run">
+    <button id="run-btn" class="btn btn-primary btn-lg"
+            data-running="{{ 'true' if running else 'false' }}" data-run-id="{{ current_run_id or '' }}"
+            data-label="{{ t('dashboard.run_button') }}" data-label-running="{{ t('dashboard.running') }}"
+            data-msg-conflict="{{ t('dashboard.run_conflict') }}" data-msg-error="{{ t('dashboard.run_error') }}"
+            data-msg-progress="{{ t('dashboard.progress') }}" data-msg-done="{{ t('dashboard.run_done') }}"
+            {{ 'disabled' if running }}>
+      {{ t('dashboard.running') if running else t('dashboard.run_button') }}
+    </button>
+    <div id="run-status" class="run-status muted" aria-live="polite"></div>
+  </div>
+</section>
+
+<section>
+  <h2>{{ t('dashboard.kpi_title') }}</h2>
+  <div class="kpis">
+    <div class="kpi"><span class="kpi-value">{{ kpis.total }}</span><span class="kpi-label">{{ t('kpi.total') }}</span></div>
+    <div class="kpi kpi-ok"><span class="kpi-value">{{ kpis.OK }}</span><span class="kpi-label">{{ t('kpi.OK') }}</span></div>
+    <div class="kpi kpi-manuel"><a href="/manual"><span class="kpi-value">{{ kpis.MANUEL }}</span><span class="kpi-label">{{ t('kpi.MANUEL') }}</span></a></div>
+    <div class="kpi kpi-compta"><span class="kpi-value">{{ kpis.COMPTA }}</span><span class="kpi-label">{{ t('kpi.COMPTA') }}</span></div>
+    <div class="kpi kpi-error"><span class="kpi-value">{{ kpis.ERROR }}</span><span class="kpi-label">{{ t('kpi.ERROR') }}</span></div>
+  </div>
+</section>
+
+<section class="card pending-card">
+  <h2>{{ t('dashboard.pending_title') }}</h2>
+  {% if pending %}
+  <ul class="pending">
+    {% for p in pending %}
+    <li><span class="mono">{{ p.name }}</span>
+      <strong>{{ p.count if p.count is not none else t('dashboard.pending_unknown') }}</strong></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">{{ t('dashboard.no_mailbox') }}{% if user.is_admin and settings.mail_source == 'gmail' %} <a href="/mailboxes">{{ t('nav.mailboxes') }} →</a>{% endif %}</p>
+  {% endif %}
+</section>
+
+<section>
+  <div class="section-head">
+    <h2>{{ t('dashboard.recent_title') }}</h2>
+    <a href="/logs">{{ t('dashboard.see_all') }} →</a>
+  </div>
+  {% if events %}{{ events_table(t, events) }}{% else %}<p class="muted card">{{ t('dashboard.no_events') }}</p>{% endif %}
+</section>
+{% endblock %}
