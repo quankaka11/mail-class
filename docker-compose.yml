@@ -1,0 +1,38 @@
+name: tri-ghezzi
+
+services:
+  app:
+    build: .
+    image: tri-ghezzi:latest
+    env_file: .env
+    environment:
+      # Valeurs imposées dans le conteneur (prioritaires sur .env).
+      APP_HOST: 0.0.0.0
+      APP_PORT: "5000"
+      CHANTIERS_ROOT: /chantiers
+      LOCAL_INBOX_DIR: /app/sample_inbox
+      DATA_DIR: /app/data
+    volumes:
+      - ./data:/app/data
+      - ./sample_inbox:/app/sample_inbox
+      - type: bind
+        source: ${CHANTIERS_HOST_PATH:-./mock_onedrive}
+        target: /chantiers
+        bind:
+          create_host_path: true
+    ports:
+      # Accessible seulement depuis ce PC ; l'accès à distance passe par ngrok.
+      - "${HOST_BIND:-127.0.0.1}:${APP_PORT:-5000}:5000"
+    restart: unless-stopped
+
+  ngrok:
+    # Activé par COMPOSE_PROFILES=ngrok dans .env
+    image: ngrok/ngrok:3-alpine
+    profiles: ["ngrok"]
+    command: ["http", "app:5000", "--url=${NGROK_DOMAIN:-}", "--log=stdout"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
