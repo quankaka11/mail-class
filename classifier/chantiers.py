@@ -10,15 +10,6 @@ import yaml
 
 from .normalize import BASE_STOPWORDS, contains_phrase, meaningful_tokens, normalize, tokens
 
-SUBTREE = (
-    "040_PPSPS_DOE_VIC",
-    "060_CORRESPONDANCES/PV",
-    "060_CORRESPONDANCES/SAV",
-    "060_CORRESPONDANCES/DEVIS",
-    "080_COMMANDES/BL",
-)
-SPECIAL_DIRS = ("_A_VERIFIER_MANUEL", "_TRANSFERTS_COMPTA/FOURNISSEURS", "_TRANSFERTS_COMPTA/CLIENTS")
-
 _LOT_SUFFIX = re.compile(r"[\s_-]+(MI|ME)$", re.IGNORECASE)
 _LOT_HINTS = {
     "mi": {"mi", "interieure", "interieures", "interieur", "interieurs"},
@@ -66,19 +57,13 @@ def load_rules(path: Path) -> tuple[dict[str, str], frozenset[str]]:
     return aliases, frozenset(stop)
 
 
-def list_chantier_dirs(root: Path) -> list[str]:
-    if not root.is_dir():
+def load_chantier_names(path: Path) -> list[str]:
+    """Liste des chantiers (règle commune du système), lue à chaque tri : pas de redémarrage nécessaire."""
+    if not path.exists():
         return []
-    return sorted(p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith(("_", ".")))
-
-
-def ensure_structure(root: Path, chantier_names: Iterable[str] = ()) -> None:
-    """Crée les dossiers spéciaux, et l'arborescence standard des chantiers donnés."""
-    for d in SPECIAL_DIRS:
-        (root / d).mkdir(parents=True, exist_ok=True)
-    for name in chantier_names:
-        for sub in SUBTREE:
-            (root / name / sub).mkdir(parents=True, exist_ok=True)
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    names = [" ".join(str(n).split()) for n in (data.get("chantiers") or []) if str(n).strip()]
+    return sorted(dict.fromkeys(names))
 
 
 class ChantierIndex:
@@ -96,9 +81,9 @@ class ChantierIndex:
         self.by_name = {c.name: c for c in self.chantiers}
 
     @classmethod
-    def load(cls, root: Path, rules_file: Path) -> "ChantierIndex":
+    def load(cls, chantiers_file: Path, rules_file: Path) -> "ChantierIndex":
         aliases, stop = load_rules(rules_file)
-        return cls(list_chantier_dirs(root), aliases, stop)
+        return cls(load_chantier_names(chantiers_file), aliases, stop)
 
     # ------------------------------------------------------------------ texte
     def _prepare(self, text: str) -> tuple[set[str], str]:

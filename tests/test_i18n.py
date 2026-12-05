@@ -46,6 +46,18 @@ def test_dynamic_keys_exist():
                                         "ALERT_SENT", "ALERT_DRY_RUN")}
     expected |= {f"phase.{p}" for p in ("filename", "content", "body")} | {"source.filename", "source.subject"}
     expected |= {f"mailboxes.status_{s}" for s in ("ok", "reauth", "error")}
+    expected |= {"mailboxes.intro_admin", "mailboxes.intro_user"}
+    expected |= {f"review.{k}" for k in ("approved", "rejected", "reset", "downloaded", "none_selected",
+                                          "nothing_to_download", "empty_pending", "empty_approved", "empty_rejected")}
+    expected |= {f"review.err.{c}" for c in ("chantier_required", "bad_doctype", "mailbox_reauth", "forward_failed",
+                                              "message_unavailable", "fetch_failed")}
+    expected |= {"flag.FORWARD_ERROR"}
+    # Messages flash émis par le code Python
+    flash_keys = set()
+    for py in (BASE_DIR / "web").rglob("*.py"):
+        flash_keys |= set(re.findall(r"""flash\([^)]*?["'](flash\.[a-z_]+)["']""", py.read_text(encoding="utf-8")))
+    assert flash_keys, "aucun message flash trouvé"
+    expected |= flash_keys
     assert expected <= keys, expected - keys
 
 

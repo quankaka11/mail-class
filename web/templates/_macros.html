@@ -24,7 +24,7 @@
       <td>{{ status_badge(t, ev.status) }}</td>
       <td class="file">
         <div class="filename clamp" title="{{ ev.filename }}">{{ ev.filename or '—' }}</div>
-        {% if ev.dest_path %}<div class="dest clamp" title="{{ ev.dest_path }}">📁 {{ ev.dest_path.rsplit('/', 1)[0] }}</div>{% endif %}
+        {% if ev.dest_path %}<div class="dest clamp" title="{{ ev.dest_path }}">📁 {{ ev.dest_path }}</div>{% endif %}
         {% if ev.subject %}<div class="subject clamp" title="{{ ev.sender }}">✉ {{ ev.subject }}</div>{% endif %}
       </td>
       <td>{{ ev.chantier or '—' }}</td>

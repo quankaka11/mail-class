@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}{{ t('review.title') }}{% endblock %}
+{% block content %}
+<div class="section-head">
+  <h1>{{ t('review.title') }}</h1>
+  {% if counts.to_download %}
+  <a class="btn btn-primary" href="/review/download">⬇ {{ t('review.download_new', n=counts.to_download) }}</a>
+  {% endif %}
+</div>
+<p class="muted">{{ t('review.intro') }}</p>
+
+<nav class="tabs">
+  <a href="/review?tab=pending" class="{{ 'active' if tab == 'pending' }}">{{ t('review.tab_pending') }} <span class="count">{{ counts.pending }}</span></a>
+  <a href="/review?tab=approved" class="{{ 'active' if tab == 'approved' }}">{{ t('review.tab_approved') }} <span class="count">{{ counts.approved }}</span></a>
+  <a href="/review?tab=rejected" class="{{ 'active' if tab == 'rejected' }}">{{ t('review.tab_rejected') }} <span class="count">{{ counts.rejected }}</span></a>
+</nav>
+
+<form class="filters card" method="get" action="/review">
+  <input type="hidden" name="tab" value="{{ tab }}">
+  <label>{{ t('col.status') }}
+    <select name="status">
+      <option value="">{{ t('logs.all_statuses') }}</option>
+      {% for s in ('OK', 'MANUEL', 'COMPTA') %}<option value="{{ s }}" {{ 'selected' if flt.status == s }}>{{ t('status.' ~ s) }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>{{ t('col.chantier') }}<input type="text" name="chantier" value="{{ flt.chantier or '' }}" placeholder="{{ t('logs.chantier_placeholder') }}"></label>
+  <label class="grow">{{ t('logs.search') }}<input type="search" name="q" value="{{ flt.q or '' }}" placeholder="{{ t('logs.search_placeholder') }}"></label>
+  {% if tab == 'approved' %}
+  <label class="check"><input type="checkbox" name="new" value="1" {{ 'checked' if flt.not_downloaded }}> {{ t('review.only_new') }}</label>
+  {% endif %}
+  <div class="filter-actions">
+    <button class="btn btn-primary" type="submit">{{ t('logs.filter') }}</button>
+    <a class="btn btn-ghost" href="/review?tab={{ tab }}">{{ t('logs.reset') }}</a>
+  </div>
+</form>
+
+{% if docs %}
+<form method="post" action="/review/action" id="review-form">
+  <input type="hidden" name="tab" value="{{ tab }}">
+  {% for k in ('status', 'chantier', 'q') %}{% if query.get(k) %}<input type="hidden" name="{{ k }}" value="{{ query[k] }}">{% endif %}{% endfor %}
+
+  <div class="bulkbar">
+    <span class="muted" id="sel-count" data-template="{{ t('review.selected') }}">{{ t('review.selected', n=0) }}</span>
+    {% if tab == 'pending' %}
+      <button class="btn btn-primary" name="action" value="approve" type="submit">✓ {{ t('review.approve') }}</button>
+      <button class="btn" name="action" value="reject" type="submit">✗ {{ t('review.reject') }}</button>
+    {% elif tab == 'approved' %}
+      <button class="btn btn-primary" name="action" value="download" type="submit">⬇ {{ t('review.download_selected') }}</button>
+      <button class="btn" name="action" value="reset" type="submit">↺ {{ t('review.reset_btn') }}</button>
+    {% else %}
+      <button class="btn" name="action" value="reset" type="submit">↺ {{ t('review.reset_btn') }}</button>
+    {% endif %}
+  </div>
+
+  <datalist id="chantiers">{% for c in chantiers %}<option value="{{ c }}">{% endfor %}</datalist>
+
+  <div class="table-wrap">
+  <table class="table review-table">
+    <thead><tr>
+      <th class="sel"><input type="checkbox" id="sel-all" aria-label="{{ t('review.select_all') }}"></th>
+      <th>{{ t('review.col_received') }}</th>
+      <th>{{ t('col.filename') }}</th>
+      <th>{{ t('col.chantier') }}</th>
+      <th>{{ t('col.doctype') }}</th>
+      <th>{{ t('col.reason') }}</th>
+    </tr></thead>
+    <tbody>
+    {% for d in docs %}
+    <tr class="{{ 'row-manual' if d.status == 'MANUEL' and tab == 'pending' }}">
+      <td class="sel"><input type="checkbox" name="sel" value="{{ d.id }}" class="row-sel" aria-label="{{ d.filename }}"></td>
+      <td class="nowrap">{{ (d.received or d.created)|localtime }}</td>
+      <td class="file">
+        <div class="filename clamp" title="{{ d.filename }}">{{ d.filename }}</div>
+        <div class="subject clamp" title="{{ d.sender }}">✉ {{ d.subject or '—' }} · {{ d.sender }}</div>
+        <div class="file-actions">
+          <a href="/documents/{{ d.id }}/file?inline=1" target="_blank" rel="noopener">👁 {{ t('review.preview') }}</a>
+          <a href="/documents/{{ d.id }}/file">⬇ {{ t('review.download_one') }}</a>
+        </div>
+      </td>
+      {% if tab == 'pending' %}
+      <td>
+        <input class="edit-chantier" type="text" list="chantiers" name="chantier_{{ d.id }}" value="{{ d.chantier or '' }}"
+               placeholder="{{ t('review.choose_chantier') }}" aria-label="{{ t('col.chantier') }}">
+      </td>
+      <td>
+        <select class="edit-doctype" name="doctype_{{ d.id }}" aria-label="{{ t('col.doctype') }}">
+          {% for v in doctypes %}<option value="{{ v }}" {{ 'selected' if v == (d.doctype or 'AUTRE') }}>{{ t('doctype.' ~ v) }}</option>{% endfor %}
+        </select>
+      </td>
+      {% else %}
+      <td>{{ d.effective_chantier or '—' }}
+        {% if dest_of(d) %}<div class="dest dest-full" title="{{ dest_of(d) }}">📁 {{ dest_of(d) }}</div>{% endif %}</td>
+      <td><span class="doctype">{{ t('doctype.' ~ (d.effective_doctype or 'AUTRE')) }}</span></td>
+      {% endif %}
+      <td class="reason">
+        <span class="badge badge-{{ d.status|lower }}">{{ t('status.' ~ d.status) }}</span>
+        {{ t('reason.' ~ d.reason_code, **d.reason_params) }}
+        {% for f in d.flag_list %}<span class="flag flag-{{ f|lower }}">{{ t('flag.' ~ f) }}</span>{% endfor %}
+        {% if tab == 'approved' %}
+          <div class="hint">{{ t('review.downloaded_on', date=d.downloaded_at|localtime) if d.downloaded_at else t('review.not_downloaded') }}
+            · {{ t('review.approved_by', user=d.reviewed_by) }}</div>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</form>
+
+{% set pages = ((total + per_page - 1) // per_page) or 1 %}
+{% if pages > 1 %}
+<nav class="pager">
+  {% if page > 1 %}<a class="btn btn-sm" href="/review?{{ dict(query, page=page-1)|urlencode }}">← {{ t('logs.prev') }}</a>{% endif %}
+  <span>{{ t('logs.page', page=page, pages=pages) }}</span>
+  {% if page < pages %}<a class="btn btn-sm" href="/review?{{ dict(query, page=page+1)|urlencode }}">{{ t('logs.next') }} →</a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<p class="card muted">✅ {{ t('review.empty_' ~ tab) }}</p>
+{% endif %}
+{% endblock %}

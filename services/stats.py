@@ -31,36 +31,44 @@ def to_local(dt: datetime | None, tz: str) -> datetime | None:
     return dt.replace(tzinfo=timezone.utc).astimezone(ZoneInfo(tz))
 
 
-def kpis(db: Database, since: datetime) -> dict[str, int]:
+# `mailboxes` : liste des boîtes visibles par l'utilisateur ; None = toutes (mode local, ou totaux admin).
+def _scope(stmt: Select, mailboxes: list[str] | None) -> Select:
+    return stmt if mailboxes is None else stmt.where(Event.mailbox.in_(mailboxes))
+
+
+def kpis(db: Database, since: datetime, mailboxes: list[str] | None = None) -> dict[str, int]:
     with db.session() as s:
-        rows = s.execute(
-            select(Event.status, func.count()).where(Event.created >= since).group_by(Event.status)
-        ).all()
+        rows = s.execute(_scope(
+            select(Event.status, func.count()).where(Event.created >= since).group_by(Event.status), mailboxes
+        )).all()
     counts = {st: 0 for st in STATUSES}
-    counts.update({st: n for st, n in rows})
-    counts["total"] = sum(n for st, n in counts.items() if st not in ("IGNORED", "total"))
+    counts.update({st: n for st, n in rows if st in STATUSES})
+    counts["total"] = sum(counts[st] for st in ("OK", "MANUEL", "COMPTA", "ERROR"))
     return counts
 
 
-def recent_events(db: Database, limit: int = 20) -> list[Event]:
+def recent_events(db: Database, limit: int = 20, mailboxes: list[str] | None = None) -> list[Event]:
     with db.session() as s:
-        return list(s.scalars(
-            select(Event).where(Event.status != "IGNORED").order_by(Event.id.desc()).limit(limit)
-        ))
+        return list(s.scalars(_scope(
+            select(Event).where(Event.status != "IGNORED").order_by(Event.id.desc()).limit(limit), mailboxes
+        )))
 
 
-def premier_pv_alerts(db: Database, days: int = 30) -> list[Event]:
+def premier_pv_alerts(db: Database, days: int = 30, mailboxes: list[str] | None = None) -> list[Event]:
     since = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
     with db.session() as s:
-        return list(s.scalars(
+        return list(s.scalars(_scope(
             select(Event).where(Event.flags.contains("PREMIER_PV"), Event.acked.is_(False), Event.created >= since)
-            .order_by(Event.id.desc())
-        ))
+            .order_by(Event.id.desc()), mailboxes
+        )))
 
 
-def mailbox_problems(db: Database) -> list[Mailbox]:
+def mailbox_problems(db: Database, mailboxes: list[str] | None = None) -> list[Mailbox]:
     with db.session() as s:
-        return list(s.scalars(select(Mailbox).where(Mailbox.active.is_(True), Mailbox.status != "ok")))
+        stmt = select(Mailbox).where(Mailbox.active.is_(True), Mailbox.status != "ok")
+        if mailboxes is not None:
+            stmt = stmt.where(Mailbox.email.in_(mailboxes))
+        return list(s.scalars(stmt))
 
 
 @dataclass
@@ -87,10 +95,10 @@ class EventFilter:
 
 
 def search_events(db: Database, flt: EventFilter, tz: str, page: int = 1, per_page: int = 50,
-                  limit: int | None = None) -> tuple[list[Event], int]:
+                  limit: int | None = None, mailboxes: list[str] | None = None) -> tuple[list[Event], int]:
     with db.session() as s:
-        base = flt.apply(select(Event), tz)
-        total = s.scalar(flt.apply(select(func.count(Event.id)), tz)) or 0
+        base = _scope(flt.apply(select(Event), tz), mailboxes)
+        total = s.scalar(_scope(flt.apply(select(func.count(Event.id)), tz), mailboxes)) or 0
         stmt = base.order_by(Event.id.desc())
         stmt = stmt.limit(limit) if limit else stmt.offset((page - 1) * per_page).limit(per_page)
         return list(s.scalars(stmt)), total

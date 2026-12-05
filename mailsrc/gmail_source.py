@@ -13,7 +13,7 @@ from googleapiclient.errors import HttpError
 
 from classifier.models import EmailItem
 
-from .base import MailboxAuthError
+from .base import MailboxAuthError, MessageUnavailable
 from .parser import parse_eml
 
 log = logging.getLogger(__name__)
@@ -99,13 +99,20 @@ class GmailSource:
                 break
         return ids[:limit]
 
+    def get_raw(self, source_id: str) -> bytes:
+        try:
+            resp = self._exec(self._users().messages().get(userId="me", id=source_id, format="raw"))
+        except HttpError as exc:
+            if exc.resp is not None and exc.resp.status == 404:
+                raise MessageUnavailable(source_id) from exc
+            raise
+        raw_b64 = resp["raw"]
+        return base64.urlsafe_b64decode(raw_b64 + "=" * (-len(raw_b64) % 4))
+
     def fetch(self, limit: int) -> Iterator[EmailItem]:
         # Plus anciens d'abord : l'ordre d'arrivée compte pour détecter le premier PV.
         for msg_id in reversed(self._list_ids(limit)):
-            resp = self._exec(self._users().messages().get(userId="me", id=msg_id, format="raw"))
-            raw_b64 = resp["raw"]
-            raw = base64.urlsafe_b64decode(raw_b64 + "=" * (-len(raw_b64) % 4))
-            yield parse_eml(raw, source_id=msg_id)
+            yield parse_eml(self.get_raw(msg_id), source_id=msg_id)
 
     def mark_done(self, item: EmailItem, manual: bool) -> None:
         label = self._label_id("manual" if manual else "done")

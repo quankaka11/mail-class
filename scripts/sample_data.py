@@ -1,6 +1,6 @@
 """Données de démonstration : chantiers fictifs et mails reprenant les pièges de docs/rule.md.
 
-Utilisé par scripts/make_mock_chantiers.py, scripts/make_sample_emails.py et les tests.
+Utilisé par scripts/make_sample_emails.py et les tests (MOCK_CHANTIERS = même liste que rules/chantiers.yaml).
 """
 from __future__ import annotations
 

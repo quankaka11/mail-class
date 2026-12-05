@@ -49,6 +49,18 @@ def test_requires_login_when_auth_enabled(make_settings):
         assert client.get("/docs").status_code == 401
 
 
+def test_login_page_shows_configured_providers(make_settings):
+    settings = make_settings(auth_disabled=False, ms_client_id="ms-id", ms_client_secret="ms-secret",
+                             google_client_id="", google_client_secret="", allowed_domains="ghezzimenuiserie.fr")
+    with _client(settings) as client:
+        html = client.get("/login?lang=fr").text
+        assert "Se connecter avec Microsoft" in html
+        assert "Se connecter avec Google" not in html
+        # Fournisseur non configuré : retour à la page de connexion avec un message.
+        r = client.get("/auth/google", follow_redirects=True)
+        assert "Google" in r.text and "configur" in r.text
+
+
 def test_run_and_stats(local_client):
     r = local_client.post("/api/run")
     assert r.status_code == 202
@@ -85,26 +97,98 @@ def test_dashboard_languages(local_client):
 def test_pages_render_after_run(local_client):
     run_id = local_client.post("/api/run").json()["run_id"]
     _wait(local_client, run_id)
-    for path in ("/", "/logs", "/logs?status=MANUEL", "/manual", "/mailboxes"):
+    for path in ("/", "/logs", "/logs?status=MANUEL", "/review", "/review?tab=approved&new=1",
+                 "/review?tab=rejected", "/review?status=MANUEL", "/mailboxes"):
         r = local_client.get(path)
         assert r.status_code == 200, path
     csv = local_client.get("/logs.csv?lang=en")
     assert csv.status_code == 200 and "Filed" in csv.text
 
 
-def test_manual_move(local_client):
-    run_id = local_client.post("/api/run").json()["run_id"]
-    _wait(local_client, run_id)
-    root = local_client.app.state.ctx.settings.chantiers_root
-    r = local_client.post("/manual/move", data={"filename": "scan0012.pdf", "chantier": "HOTEL MERCURE_ME",
-                                                "doctype": "BL"}, follow_redirects=False)
-    assert r.status_code == 303
-    assert (root / "HOTEL MERCURE_ME/080_COMMANDES/BL/scan0012.pdf").exists()
-    assert not (root / "_A_VERIFIER_MANUEL/scan0012.pdf").exists()
-    # Tentative de traversée de répertoire refusée.
-    r = local_client.post("/manual/move", data={"filename": "../HOTEL MERCURE_ME", "chantier": "HOTEL MERCURE_ME",
-                                                "doctype": "BL"}, follow_redirects=True)
-    assert "introuvable" in r.text or "not found" in r.text or "Không tìm thấy" in r.text
+def _doc_ids(client, **filters) -> dict[str, int]:
+    from sqlalchemy import select
+
+    from db import Document
+
+    with client.app.state.ctx.db.session() as s:
+        return {d.filename: d.id for d in s.scalars(select(Document).filter_by(**filters))}
+
+
+def test_review_flow_over_http(local_client):
+    import io
+    import zipfile
+
+    _wait(local_client, local_client.post("/api/run").json()["run_id"])
+    ids = _doc_ids(local_client)
+    page = local_client.get("/review?lang=fr").text
+    assert "PV 12 HOTEL MERCURE.pdf" in page and "Valider la sélection" in page
+
+    # Aperçu d'un PDF : relu depuis la boîte, affiché dans le navigateur.
+    r = local_client.get(f"/documents/{ids['PV 12 HOTEL MERCURE.pdf']}/file?inline=1")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf" and r.content.startswith(b"%PDF")
+
+    # Validation : le document sans chantier est corrigé dans le formulaire.
+    pv, scan = ids["PV 12 HOTEL MERCURE.pdf"], ids["scan0012.pdf"]
+    r = local_client.post("/review/action", data={
+        "action": "approve", "tab": "pending", "sel": [str(pv), str(scan)],
+        f"chantier_{scan}": "ECOLE PASTEUR_MI", f"doctype_{scan}": "DEVIS",
+    }, follow_redirects=True)
+    assert "2 document(s) validé(s)" in r.text
+
+    # Téléchargement ZIP des nouveaux documents validés.
+    r = local_client.get("/review/download")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+        assert sorted(zf.namelist()) == [
+            "ECOLE PASTEUR_MI/060_CORRESPONDANCES/DEVIS/scan0012.pdf",
+            "HOTEL MERCURE_ME/060_CORRESPONDANCES/PV/PV 12 HOTEL MERCURE.pdf",
+        ]
+    # Plus rien de nouveau à télécharger.
+    r = local_client.get("/review/download", follow_redirects=True)
+    assert "Aucun nouveau document" in r.text
+
+
+def test_users_only_see_their_own_documents(make_settings):
+    """Cloisonnement : Alice ne voit ni les documents, ni le journal, ni les fichiers de Bob."""
+    from db import Document, Event, Mailbox, User
+    from web.deps import CurrentUser, optional_user
+
+    settings = make_settings(auth_disabled=False, mail_source="gmail", google_client_id="id",
+                             google_client_secret="s", allowed_domains="ghezzimenuiserie.fr",
+                             admin_emails="admin@ghezzimenuiserie.fr")
+    app = create_app(settings, start_background=False)
+    db = app.state.ctx.db
+    with db.session() as s:
+        for uid, email in ((1, "alice@ghezzimenuiserie.fr"), (2, "bob@ghezzimenuiserie.fr"),
+                           (3, "admin@ghezzimenuiserie.fr")):
+            s.add(User(id=uid, email=email, name=email))
+        s.flush()
+        s.add_all([Mailbox(email="alice@ghezzimenuiserie.fr", user_id=1, provider="outlook"),
+                   Mailbox(email="bob@ghezzimenuiserie.fr", user_id=2, provider="gmail")])
+        for owner in ("alice", "bob"):
+            s.add(Document(mailbox=f"{owner}@ghezzimenuiserie.fr", source_id="x", kind="attachment",
+                           filename=f"secret-{owner}.pdf", sha256=owner, status="OK", chantier="HOTEL MERCURE_ME",
+                           doctype="PV", subject=f"objet-{owner}"))
+            s.add(Event(mailbox=f"{owner}@ghezzimenuiserie.fr", filename=f"secret-{owner}.pdf", status="OK",
+                        reason_code="ok_default", subject=f"objet-{owner}"))
+    current = {"user": CurrentUser(1, "alice@ghezzimenuiserie.fr", "Alice", False, None)}
+    app.dependency_overrides[optional_user] = lambda: current["user"]
+    with TestClient(app) as client:
+        review, logs, home = client.get("/review").text, client.get("/logs").text, client.get("/").text
+        assert "secret-alice.pdf" in review and "secret-bob.pdf" not in review
+        assert "objet-alice" in logs and "objet-bob" not in logs
+        assert "secret-bob.pdf" not in home
+        bob_doc = _doc_ids(client)["secret-bob.pdf"]
+        assert client.get(f"/documents/{bob_doc}/file").status_code == 404
+        r = client.post("/review/action", data={"action": "reject", "tab": "pending", "sel": str(bob_doc)},
+                        follow_redirects=True)
+        assert _doc_ids(client, review="pending").get("secret-bob.pdf") == bob_doc  # inchangé
+        assert client.get("/api/events").json()[0]["filename"] == "secret-alice.pdf"
+        # L'administrateur ne voit pas non plus les fichiers des autres, seulement des totaux.
+        current["user"] = CurrentUser(3, "admin@ghezzimenuiserie.fr", "Admin", True, None)
+        review, home = client.get("/review").text, client.get("/?lang=fr").text
+        assert "secret-alice.pdf" not in review and "secret-bob.pdf" not in review
+        assert "secret-" not in home and "Ensemble des utilisateurs" in home
 
 
 def test_config_refuses_auth_disabled_with_ngrok(make_settings):

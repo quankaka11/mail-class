@@ -9,17 +9,15 @@ services:
       # Valeurs imposées dans le conteneur (prioritaires sur .env).
       APP_HOST: 0.0.0.0
       APP_PORT: "5000"
-      CHANTIERS_ROOT: /chantiers
       LOCAL_INBOX_DIR: /app/sample_inbox
       DATA_DIR: /app/data
     volumes:
+      # Base (résultats du tri, jetons chiffrés). Aucun document n'est stocké sur ce PC :
+      # chaque utilisateur télécharge ses fichiers validés (ZIP) depuis sa propre boîte mail.
       - ./data:/app/data
+      # Règles communes du système (liste des chantiers, alias) : modifiables sans reconstruire l'image.
+      - ./rules:/app/rules:ro
       - ./sample_inbox:/app/sample_inbox
-      - type: bind
-        source: ${CHANTIERS_HOST_PATH:-./mock_onedrive}
-        target: /chantiers
-        bind:
-          create_host_path: true
     ports:
       # Accessible seulement depuis ce PC ; l'accès à distance passe par ngrok.
       - "${HOST_BIND:-127.0.0.1}:${APP_PORT:-5000}:5000"

@@ -22,3 +22,11 @@ class MailSource(Protocol):
     def send(self, msg: EmailMessage) -> None: ...
 
     def pending_count(self) -> int: ...
+
+    def get_raw(self, source_id: str) -> bytes:
+        """MIME brut d'un mail déjà traité (pour reconstituer une pièce jointe au téléchargement)."""
+        ...
+
+
+class MessageUnavailable(RuntimeError):
+    """Le mail n'existe plus dans la boîte (supprimé) : le document ne peut plus être téléchargé."""

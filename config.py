@@ -54,6 +54,14 @@ class Settings(BaseSettings):
     allowed_emails: str = ""
     admin_emails: str = ""
 
+    # --- Microsoft (Entra ID / Outlook) ---
+    ms_client_id: str = ""
+    ms_client_secret: str = ""
+    # "common" (comptes pro de toute entreprise + comptes personnels), "organizations", ou l'ID d'un tenant.
+    ms_tenant: str = "common"
+    # Tenants autorisés pour la connexion Microsoft (vide = toutes les entreprises).
+    ms_allowed_tenant_ids: str = ""
+
     # --- Secrets (vides → générés dans data/secrets.json) ---
     session_secret_key: str = ""
     token_enc_key: str = ""
@@ -73,19 +81,18 @@ class Settings(BaseSettings):
     sav_alert_email: str = ""
     poll_interval_min: int = 10
 
-    # --- Dossiers ---
-    chantiers_root: Path | None = None
-    chantiers_host_path: str = ""
+    # --- Règles du système (communes à tous) et données ---
+    # Liste des chantiers et alias : fichiers de configuration du système (rules/).
+    chantiers_file: Path = BASE_DIR / "rules" / "chantiers.yaml"
+    aliases_file: Path = BASE_DIR / "rules" / "aliases.yaml"
+    # Longueur estimée du chemin du dossier Chantiers sur le PC de l'utilisateur : sert à raccourcir
+    # les noms de fichiers dans le ZIP pour rester sous la limite Windows/OneDrive.
     host_path_prefix_len: int = 60
     data_dir: Path = BASE_DIR / "data"
-    aliases_file: Path = BASE_DIR / "rules" / "aliases.yaml"
 
     @model_validator(mode="after")
     def _resolve_paths(self) -> "Settings":
-        # CHANTIERS_ROOT (Docker : /chantiers) > CHANTIERS_HOST_PATH (exécution locale) > mock.
-        if self.chantiers_root is None:
-            self.chantiers_root = Path(self.chantiers_host_path) if self.chantiers_host_path else Path("mock_onedrive")
-        for name in ("chantiers_root", "local_inbox_dir", "data_dir", "aliases_file"):
+        for name in ("local_inbox_dir", "data_dir", "aliases_file", "chantiers_file"):
             p: Path = getattr(self, name)
             if not p.is_absolute():
                 setattr(self, name, (BASE_DIR / p).resolve())
@@ -125,6 +132,18 @@ class Settings(BaseSettings):
         return _split_csv(self.admin_emails)
 
     @property
+    def ms_allowed_tenant_ids_list(self) -> list[str]:
+        return _split_csv(self.ms_allowed_tenant_ids)
+
+    @property
+    def google_enabled(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def microsoft_enabled(self) -> bool:
+        return bool(self.ms_client_id and self.ms_client_secret)
+
+    @property
     def is_https(self) -> bool:
         return self.app_base_url.startswith("https://")
 
@@ -156,8 +175,13 @@ class Settings(BaseSettings):
                     "Mettez AUTH_DISABLED=false ou videz COMPOSE_PROFILES."
                 )
         else:
-            if not self.google_client_id or not self.google_client_secret:
-                errors.append("GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET sont obligatoires (ou AUTH_DISABLED=true en local).")
+            if not (self.google_enabled or self.microsoft_enabled):
+                errors.append(
+                    "Configurez au moins un fournisseur de connexion : GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET "
+                    "et/ou MS_CLIENT_ID/MS_CLIENT_SECRET (ou AUTH_DISABLED=true en local)."
+                )
+            if bool(self.ms_client_id) != bool(self.ms_client_secret):
+                errors.append("MS_CLIENT_ID et MS_CLIENT_SECRET doivent être renseignés ensemble.")
             if not (self.allowed_domains_list or self.allowed_emails_list or self.admin_emails_list):
                 errors.append("Renseignez ALLOWED_DOMAINS et/ou ALLOWED_EMAILS : sinon personne ne peut se connecter.")
         if self.ngrok_enabled:

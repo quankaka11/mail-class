@@ -12,7 +12,7 @@
 {% for mb in problems %}
 <div class="banner banner-error">
   <span>⚠ {{ t('dashboard.mailbox_problem', email=mb.email) }}</span>
-  {% if user.is_admin %}<a class="btn btn-sm" href="/mailboxes/connect">{{ t('dashboard.reconnect') }}</a>{% endif %}
+  {% if user.is_admin or mb.user_id == user.id %}<a class="btn btn-sm" href="/mailboxes/connect/{{ mb.provider }}">{{ t('dashboard.reconnect') }}</a>{% endif %}
 </div>
 {% endfor %}
 {% if settings.mail_source == 'local' %}<div class="banner banner-info">{{ t('dashboard.mode_local') }}</div>{% endif %}
@@ -36,15 +36,29 @@
   </div>
 </section>
 
+<section class="card review-card">
+  <div>
+    <h2>{{ t('dashboard.review_title') }}</h2>
+    <p class="muted">{{ t('dashboard.review_summary', pending=review.pending, manual=review.pending_manual, download=review.to_download) }}</p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-primary" href="/review?tab=pending">{{ t('dashboard.review_open', n=review.pending) }}</a>
+    {% if review.to_download %}<a class="btn" href="/review/download">⬇ {{ t('review.download_new', n=review.to_download) }}</a>{% endif %}
+  </div>
+</section>
+
 <section>
   <h2>{{ t('dashboard.kpi_title') }}</h2>
   <div class="kpis">
     <div class="kpi"><span class="kpi-value">{{ kpis.total }}</span><span class="kpi-label">{{ t('kpi.total') }}</span></div>
     <div class="kpi kpi-ok"><span class="kpi-value">{{ kpis.OK }}</span><span class="kpi-label">{{ t('kpi.OK') }}</span></div>
-    <div class="kpi kpi-manuel"><a href="/manual"><span class="kpi-value">{{ kpis.MANUEL }}</span><span class="kpi-label">{{ t('kpi.MANUEL') }}</span></a></div>
+    <div class="kpi kpi-manuel"><a href="/review?tab=pending&amp;status=MANUEL"><span class="kpi-value">{{ kpis.MANUEL }}</span><span class="kpi-label">{{ t('kpi.MANUEL') }}</span></a></div>
     <div class="kpi kpi-compta"><span class="kpi-value">{{ kpis.COMPTA }}</span><span class="kpi-label">{{ t('kpi.COMPTA') }}</span></div>
     <div class="kpi kpi-error"><span class="kpi-value">{{ kpis.ERROR }}</span><span class="kpi-label">{{ t('kpi.ERROR') }}</span></div>
   </div>
+  {% if system_kpis %}
+  <p class="hint">{{ t('dashboard.system_kpis', total=system_kpis.total, ok=system_kpis.OK, manual=system_kpis.MANUEL, compta=system_kpis.COMPTA, errors=system_kpis.ERROR) }}</p>
+  {% endif %}
 </section>
 
 <section class="card pending-card">
@@ -57,7 +71,7 @@
     {% endfor %}
   </ul>
   {% else %}
-  <p class="muted">{{ t('dashboard.no_mailbox') }}{% if user.is_admin and settings.mail_source == 'gmail' %} <a href="/mailboxes">{{ t('nav.mailboxes') }} →</a>{% endif %}</p>
+  <p class="muted">{{ t('dashboard.no_mailbox') }}{% if settings.mail_source != 'local' %} <a href="/mailboxes">{{ t('dashboard.connect_mine') }} →</a>{% endif %}</p>
   {% endif %}
 </section>
 

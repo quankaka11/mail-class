@@ -14,8 +14,8 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY --chown=app:app . .
-RUN mkdir -p /app/data /app/sample_inbox /chantiers \
- && chown -R app:app /app/data /app/sample_inbox /chantiers
+RUN mkdir -p /app/data /app/sample_inbox \
+ && chown -R app:app /app/data /app/sample_inbox
 
 USER app
 EXPOSE 5000

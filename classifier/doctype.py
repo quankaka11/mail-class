@@ -57,8 +57,7 @@ DEST_SUBDIR: dict[DocType, str] = {
     DocType.AUTRE: "060_CORRESPONDANCES",
 }
 
-# Dossiers hors chantier.
-MANUAL_DIR = "_A_VERIFIER_MANUEL"
+# Dossiers hors chantier (dans le ZIP téléchargé).
 COMPTA_DIR = "_TRANSFERTS_COMPTA"
 COMPTA_SUBDIR: dict[DocType, str] = {
     DocType.COMPTA_FOURNISSEUR: f"{COMPTA_DIR}/FOURNISSEURS",

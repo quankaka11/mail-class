@@ -35,11 +35,10 @@ if grep -qiE '^COMPOSE_PROFILES=.*ngrok' .env; then
 fi
 
 # Créés par l'utilisateur courant (sinon Docker les crée en root et le conteneur ne peut pas écrire).
-mkdir -p data sample_inbox mock_onedrive
+mkdir -p data sample_inbox
 
 docker compose build app
 docker compose run --rm --no-deps -T app python scripts/check_config.py
-docker compose run --rm --no-deps -T app python scripts/make_mock_chantiers.py --if-empty --only-mock
 docker compose up -d
 
 BASE_URL=$(grep '^BASE_URL=' data/start_info.env 2>/dev/null | cut -d= -f2- || true)

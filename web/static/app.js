@@ -67,8 +67,40 @@
     });
   }
 
+  // Écran de validation : tout sélectionner, compteur, et cocher la ligne qu'on vient de corriger.
+  function setupReview() {
+    var form = document.getElementById("review-form");
+    if (!form) return;
+    var all = document.getElementById("sel-all");
+    var counter = document.getElementById("sel-count");
+    var boxes = Array.prototype.slice.call(form.querySelectorAll(".row-sel"));
+
+    function refresh() {
+      var n = boxes.filter(function (b) { return b.checked; }).length;
+      if (counter) counter.textContent = counter.dataset.template.replace("{n}", n);
+      if (all) {
+        all.checked = n > 0 && n === boxes.length;
+        all.indeterminate = n > 0 && n < boxes.length;
+      }
+    }
+    if (all) all.addEventListener("change", function () {
+      boxes.forEach(function (b) { b.checked = all.checked; });
+      refresh();
+    });
+    boxes.forEach(function (b) { b.addEventListener("change", refresh); });
+    form.querySelectorAll(".edit-chantier, .edit-doctype").forEach(function (el) {
+      el.addEventListener("change", function () {
+        var row = el.closest("tr");
+        var box = row && row.querySelector(".row-sel");
+        if (box) { box.checked = true; refresh(); }
+      });
+    });
+    refresh();
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     setupRun();
     setupConfirm();
+    setupReview();
   });
 })();

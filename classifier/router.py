@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .chantiers import ChantierIndex, MatchResult
-from .doctype import COMPTA_SUBDIR, DEST_SUBDIR, MANUAL_DIR, classify_doctype
+from .doctype import COMPTA_SUBDIR, DEST_SUBDIR, classify_doctype
 from .extract import expand_attachments, extract_text
 from .fsutil import sanitize_filename
 from .models import Attachment, Decision, DocType, EmailItem
@@ -126,7 +126,8 @@ class Router:
     def _manual(kind: str, filename: str, m: MatchResult) -> Decision:
         params = {"candidates": ", ".join(m.candidates)} if m.candidates else {}
         return Decision(
-            kind=kind, filename=filename, status="MANUEL", dest_rel=MANUAL_DIR, score=round(m.score, 1),
+            # Pas de destination : l'utilisateur choisira le chantier sur l'écran de validation.
+            kind=kind, filename=filename, status="MANUEL", dest_rel=None, score=round(m.score, 1),
             reason_code=m.reason_code if m.reason_code == "chantier_tie" else "chantier_not_found",
             reason_params=params,
         )

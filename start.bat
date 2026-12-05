@@ -71,10 +71,7 @@ if "%NGROK_STATUS%"=="missing" (
   goto :fail
 )
 
-rem --- 6. Chantiers de test si aucun dossier reel n'est configure ---------------
-docker compose run --rm --no-deps -T app python scripts/make_mock_chantiers.py --if-empty --only-mock
-
-rem --- 7. Demarrage -------------------------------------------------------------
+rem --- 6. Demarrage -------------------------------------------------------------
 echo.
 echo Demarrage...
 docker compose up -d

@@ -1,0 +1,24 @@
+# Liste des chantiers actifs — règle commune du système (même liste pour tous les utilisateurs).
+# Danh sách công trình — quy tắc chung của hệ thống (mọi người dùng chung).
+#
+# - Un chantier par ligne, exactement comme le nom du dossier dans OneDrive (suffixe _MI / _ME inclus).
+# - Sert à reconnaître le chantier d'un document et à proposer le dossier de destination dans le ZIP.
+# - Relu à chaque tri : modifiez puis enregistrez, pas besoin de redémarrer.
+# - Exemples ci-dessous (chantiers fictifs) : remplacez-les par la vraie liste (~130 chantiers).
+
+chantiers:
+  - HOTEL MERCURE_ME
+  - EGERIE BEZIERS_MI
+  - JAS DE BEAUMONT_MI
+  - CRECHE DE MARSILLARGUES_MI
+  - CLOS DES SAGNES_ME
+  - CROIX D ARGENT_MI
+  - RESIDENCE LES OLIVIERS_MI
+  - HOPITAL CAREMEAU_ME
+  - COLLEGE JEAN MOULIN_MI
+  - CASERNE MASSENA_ME
+  - ZAC PORT MARIANNE_MI
+  - LES TERRASSES DU LEZ_MI
+  - LES TERRASSES DU LEZ_ME
+  - ECOLE PASTEUR_MI
+  - DOMAINE DE LA GARRIGUE_ME

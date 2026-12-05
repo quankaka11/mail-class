@@ -11,6 +11,8 @@ from sqlalchemy import select
 
 from config import SUPPORTED_LANGS, Settings
 from db import Database, User, utcnow
+from services.access import user_mailboxes
+from services.documents import DocumentService
 from services.runner import Runner
 from services.secrets import AppSecrets
 
@@ -27,6 +29,11 @@ class AppContext:
     runner: Runner
     secrets: AppSecrets
     templates: Jinja2Templates
+    documents: DocumentService
+
+    def scope(self, user: "CurrentUser") -> list[str] | None:
+        """Boîtes dont l'utilisateur peut voir les données (None = toutes, en mode test local)."""
+        return user_mailboxes(self.settings, self.db, user.id, user.email)
 
 
 @dataclass

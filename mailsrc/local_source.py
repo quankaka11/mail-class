@@ -12,6 +12,7 @@ from typing import Iterator
 
 from classifier.models import EmailItem
 
+from .base import MessageUnavailable
 from .parser import parse_eml
 
 
@@ -49,3 +50,11 @@ class LocalSource:
 
     def pending_count(self) -> int:
         return len(self._files())
+
+    def get_raw(self, source_id: str) -> bytes:
+        # Après traitement, le fichier a été rangé dans _traite/ ou _a_verifier/.
+        path = Path(source_id)
+        for candidate in (path, self.inbox / "_traite" / path.name, self.inbox / "_a_verifier" / path.name):
+            if candidate.is_file():
+                return candidate.read_bytes()
+        raise MessageUnavailable(source_id)

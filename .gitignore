@@ -14,5 +14,6 @@ __pycache__/
 
 # Données locales (base, secrets, dossiers de test)
 data/
-mock_onedrive/
 sample_inbox/
+# Ancien dossier de sortie (versions précédentes qui écrivaient les fichiers sur le serveur)
+mock_onedrive/

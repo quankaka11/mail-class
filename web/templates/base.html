@@ -18,8 +18,8 @@
   <nav class="nav">
     <a href="/" class="{{ 'active' if path == '/' }}">{{ t('nav.dashboard') }}</a>
     <a href="/logs" class="{{ 'active' if path.startswith('/logs') }}">{{ t('nav.logs') }}</a>
-    <a href="/manual" class="{{ 'active' if path.startswith('/manual') }}">{{ t('nav.manual') }}</a>
-    {% if user.is_admin %}<a href="/mailboxes" class="{{ 'active' if path.startswith('/mailboxes') }}">{{ t('nav.mailboxes') }}</a>{% endif %}
+    <a href="/review" class="{{ 'active' if path.startswith('/review') }}">{{ t('nav.review') }}</a>
+    <a href="/mailboxes" class="{{ 'active' if path.startswith('/mailboxes') }}">{{ t('nav.mailboxes') }}</a>
   </nav>
   {% endif %}
   <div class="topbar-right">

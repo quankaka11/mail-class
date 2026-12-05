@@ -1,34 +1,23 @@
-"""Pages HTML : tableau de bord, journal, vérification manuelle, boîtes mail."""
+"""Pages HTML : tableau de bord, journal, boîtes mail. Tout est limité aux boîtes de l'utilisateur."""
 from __future__ import annotations
 
 import csv
 import io
-import json
 from datetime import date, datetime
-from pathlib import Path
-from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import select
 
-from classifier.chantiers import list_chantier_dirs
-from classifier.doctype import MANUAL_DIR
-from classifier.fsutil import safe_move
-from classifier.models import DocType
-from classifier.router import dest_for
 from db import Event, Mailbox
 from services import stats as st
-from services.pipeline import host_prefix_len
 
-from ..deps import AppContext, CurrentUser, flash, get_ctx, page_admin, page_user, render
+from ..deps import AppContext, CurrentUser, current_lang, flash, get_ctx, page_user, render
 
 router = APIRouter()
 
-MANUAL_DOCTYPES = [d for d in DocType]
 
-
-def _pending(ctx: AppContext, request: Request) -> list[dict]:
+def _pending(ctx: AppContext, request: Request, scope: list[str] | None) -> list[dict]:
     cache: st.PendingCache = request.app.state.pending_cache
 
     def compute() -> list[dict]:
@@ -44,20 +33,25 @@ def _pending(ctx: AppContext, request: Request) -> list[dict]:
                 out.append({"name": src.name, "count": None})
         return out
 
-    return cache.get(compute)
+    return [p for p in cache.get(compute) if scope is None or p["name"] in scope]
 
 
 @router.get("/")
 def dashboard(request: Request, user: CurrentUser = Depends(page_user), ctx: AppContext = Depends(get_ctx)):
     tz = ctx.settings.app_timezone
     since, _ = st.local_day_bounds_utc(st.today_local(tz), tz)
+    scope = ctx.scope(user)
     return render(
         request, "dashboard.html", user,
-        kpis=st.kpis(ctx.db, since),
-        events=st.recent_events(ctx.db, 20),
-        alerts=st.premier_pv_alerts(ctx.db),
-        problems=st.mailbox_problems(ctx.db),
-        pending=_pending(ctx, request),
+        kpis=st.kpis(ctx.db, since, scope),
+        # Administrateur : chiffres globaux seulement (aucun nom de fichier des autres utilisateurs).
+        system_kpis=st.kpis(ctx.db, since, None) if user.is_admin and scope is not None else None,
+        review=ctx.documents.counts(scope),
+        events=st.recent_events(ctx.db, 20, scope),
+        alerts=st.premier_pv_alerts(ctx.db, mailboxes=scope),
+        problems=st.mailbox_problems(ctx.db, None if user.is_admin else scope),
+        pending=_pending(ctx, request, scope),
+        has_mailbox=scope is None or bool(scope),
         running=ctx.runner.is_running,
         current_run_id=ctx.runner.current_run_id,
     )
@@ -66,9 +60,10 @@ def dashboard(request: Request, user: CurrentUser = Depends(page_user), ctx: App
 @router.post("/events/{event_id}/ack")
 def ack_event(event_id: int, request: Request, user: CurrentUser = Depends(page_user),
               ctx: AppContext = Depends(get_ctx)):
+    scope = ctx.scope(user)
     with ctx.db.session() as s:
         ev = s.get(Event, event_id)
-        if ev:
+        if ev and (scope is None or ev.mailbox in scope):
             ev.acked = True
     return RedirectResponse("/", status_code=303)
 
@@ -96,7 +91,7 @@ def _filter_from(request: Request) -> st.EventFilter:
 def logs(request: Request, page: int = 1, user: CurrentUser = Depends(page_user), ctx: AppContext = Depends(get_ctx)):
     flt = _filter_from(request)
     page = max(page, 1)
-    events, total = st.search_events(ctx.db, flt, ctx.settings.app_timezone, page=page)
+    events, total = st.search_events(ctx.db, flt, ctx.settings.app_timezone, page=page, mailboxes=ctx.scope(user))
     query = {k: v for k, v in request.query_params.items() if k not in ("page", "lang") and v}
     return render(
         request, "logs.html", user, events=events, total=total, page=page, per_page=50,
@@ -106,12 +101,10 @@ def logs(request: Request, page: int = 1, user: CurrentUser = Depends(page_user)
 
 @router.get("/logs.csv")
 def logs_csv(request: Request, user: CurrentUser = Depends(page_user), ctx: AppContext = Depends(get_ctx)):
-    from ..deps import current_lang
-
     lang = current_lang(request, ctx, user)
     t = ctx.i18n.translator(lang)
     tz = ctx.settings.app_timezone
-    events, _ = st.search_events(ctx.db, _filter_from(request), tz, limit=50000)
+    events, _ = st.search_events(ctx.db, _filter_from(request), tz, limit=50000, mailboxes=ctx.scope(user))
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
     w.writerow([t(f"col.{c}") for c in
@@ -128,80 +121,29 @@ def logs_csv(request: Request, user: CurrentUser = Depends(page_user), ctx: AppC
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
-# ------------------------------------------------------------ vérification
-def _manual_files(root: Path, tz: str) -> list[dict]:
-    folder = root / MANUAL_DIR
-    if not folder.is_dir():
-        return []
-    files = []
-    for p in sorted(folder.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
-        if p.is_file():
-            stat = p.stat()
-            files.append({"name": p.name, "size": stat.st_size,
-                          "mtime": datetime.fromtimestamp(stat.st_mtime, ZoneInfo(tz))})
-    return files
-
-
-@router.get("/manual")
-def manual(request: Request, user: CurrentUser = Depends(page_user), ctx: AppContext = Depends(get_ctx)):
-    root = ctx.settings.chantiers_root
-    return render(
-        request, "manual.html", user,
-        files=_manual_files(root, ctx.settings.app_timezone), chantiers=list_chantier_dirs(root), doctypes=MANUAL_DOCTYPES,
-    )
-
-
-@router.post("/manual/move")
-def manual_move(
-    request: Request,
-    filename: str = Form(...),
-    chantier: str = Form(""),
-    doctype: str = Form(...),
-    user: CurrentUser = Depends(page_user),
-    ctx: AppContext = Depends(get_ctx),
-):
-    root = ctx.settings.chantiers_root
-    folder = root / MANUAL_DIR
-    src = folder / filename
-    # Le nom doit désigner un fichier existant directement dans le dossier « à vérifier ».
-    if Path(filename).name != filename or not src.is_file():
-        flash(request, "error", "flash.manual_not_found", filename=filename)
-        return RedirectResponse("/manual", status_code=303)
-    try:
-        dt = DocType(doctype)
-    except ValueError:
-        flash(request, "error", "flash.manual_bad_input")
-        return RedirectResponse("/manual", status_code=303)
-    if not dt.is_compta and chantier not in list_chantier_dirs(root):
-        flash(request, "error", "flash.manual_bad_input")
-        return RedirectResponse("/manual", status_code=303)
-
-    dest_rel = dest_for(chantier, dt)
-    result = safe_move(root, src, dest_rel, prefix_len=host_prefix_len(ctx.settings))
-    with ctx.db.session() as s:
-        s.add(Event(
-            mailbox="manuel", filename=filename, chantier=chantier or None, doctype=dt.value,
-            dest_path=result.path.relative_to(root).as_posix(), status="COMPTA" if dt.is_compta else "OK",
-            reason_code="manual_move", reason_params_json=json.dumps({"user": user.email}),
-            flags="DUPLICATE" if result.status == "duplicate" else "",
-        ))
-    flash(request, "success", "flash.manual_moved", filename=filename, dest=dest_rel)
-    return RedirectResponse("/manual", status_code=303)
-
-
 # --------------------------------------------------------------- boîtes mail
+def can_manage(user: CurrentUser, mb: Mailbox) -> bool:
+    """Un administrateur gère toutes les boîtes ; un utilisateur, seulement celles qu'il a reliées."""
+    return user.is_admin or mb.user_id == user.id or mb.email.lower() == user.email.lower()
+
+
 @router.get("/mailboxes")
-def mailboxes(request: Request, user: CurrentUser = Depends(page_admin), ctx: AppContext = Depends(get_ctx)):
+def mailboxes(request: Request, user: CurrentUser = Depends(page_user), ctx: AppContext = Depends(get_ctx)):
     with ctx.db.session() as s:
-        boxes = list(s.scalars(select(Mailbox).order_by(Mailbox.email)))
+        boxes = [mb for mb in s.scalars(select(Mailbox).order_by(Mailbox.email)) if can_manage(user, mb)]
     return render(request, "mailboxes.html", user, boxes=boxes)
 
 
+def _owned_box(s, box_id: int, user: CurrentUser) -> Mailbox | None:
+    mb = s.get(Mailbox, box_id)
+    return mb if mb and can_manage(user, mb) else None
+
+
 @router.post("/mailboxes/{box_id}/toggle")
-def mailbox_toggle(box_id: int, request: Request, user: CurrentUser = Depends(page_admin),
+def mailbox_toggle(box_id: int, request: Request, user: CurrentUser = Depends(page_user),
                    ctx: AppContext = Depends(get_ctx)):
     with ctx.db.session() as s:
-        mb = s.get(Mailbox, box_id)
+        mb = _owned_box(s, box_id, user)
         if mb:
             mb.active = not mb.active
     request.app.state.pending_cache.invalidate()
@@ -209,13 +151,16 @@ def mailbox_toggle(box_id: int, request: Request, user: CurrentUser = Depends(pa
 
 
 @router.post("/mailboxes/{box_id}/delete")
-def mailbox_delete(box_id: int, request: Request, user: CurrentUser = Depends(page_admin),
+def mailbox_delete(box_id: int, request: Request, user: CurrentUser = Depends(page_user),
                    ctx: AppContext = Depends(get_ctx)):
     with ctx.db.session() as s:
-        mb = s.get(Mailbox, box_id)
+        mb = _owned_box(s, box_id, user)
         if mb:
             email = mb.email
             s.delete(mb)
             flash(request, "success", "flash.mailbox_removed", email=email)
+    from mailsrc.outlook_source import forget_cached_token
+
+    forget_cached_token(box_id)
     request.app.state.pending_cache.invalidate()
     return RedirectResponse("/mailboxes", status_code=303)

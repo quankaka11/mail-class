@@ -11,17 +11,17 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from classifier.chantiers import ensure_structure
 from config import BASE_DIR, SUPPORTED_LANGS, ConfigError, Settings, get_settings
 from db import Database
 from services import stats as st
 from services.oauth import configure_oauthlib
+from services.documents import DocumentService
 from services.runner import Runner
 from services.scheduler import start_scheduler
 from services.secrets import load_or_create_secrets
 from web.deps import AppContext, CurrentUser, LoginRequired, PageForbidden, api_admin, render
 from web.i18n import LANG_COOKIE, I18n
-from web.routers import api, auth, health, pages
+from web.routers import api, auth, health, pages, review
 
 log = logging.getLogger("tri")
 
@@ -50,7 +50,6 @@ def create_app(settings: Settings | None = None, *, start_background: bool = Tru
     settings = settings or get_settings()
     settings.validate_runtime()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
-    ensure_structure(settings.chantiers_root)
     configure_oauthlib(settings)
 
     secrets = load_or_create_secrets(settings)
@@ -59,7 +58,7 @@ def create_app(settings: Settings | None = None, *, start_background: bool = Tru
     i18n = I18n(BASE_DIR / "locales", settings.default_lang)
     runner = Runner(settings, db, secrets)
     ctx = AppContext(settings=settings, db=db, i18n=i18n, runner=runner, secrets=secrets,
-                     templates=_templates(i18n, settings))
+                     templates=_templates(i18n, settings), documents=DocumentService(settings, db, runner))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -120,6 +119,7 @@ def create_app(settings: Settings | None = None, *, start_background: bool = Tru
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(pages.router)
+    app.include_router(review.router)
     app.include_router(api.router)
     return app
 

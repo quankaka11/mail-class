@@ -1,22 +1,26 @@
-"""Exécution du tri : récupération → décision → écriture → transfert → libellé → journal."""
+"""Exécution du tri : récupération → décision → enregistrement « à valider » → libellé → journal.
+
+Aucun fichier n'est écrit sur la machine qui fait tourner le système : chaque pièce devient une
+ligne `Document` (proposition de chantier/type + empreinte pour la retrouver dans la boîte mail).
+Les transferts compta et les alertes partent seulement quand l'utilisateur valide (services/documents.py).
+"""
 from __future__ import annotations
 
 import json
 import logging
 from collections import Counter
+from datetime import datetime, timezone
 from email.message import EmailMessage
-from pathlib import Path, PurePath, PureWindowsPath
 from typing import Callable, Iterable
 
 from sqlalchemy import select
 
-from classifier.chantiers import ChantierIndex, ensure_structure
-from classifier.doctype import DEST_SUBDIR
-from classifier.fsutil import dir_has_files, safe_write
+from classifier.chantiers import ChantierIndex
+from classifier.fsutil import sha256_bytes
 from classifier.models import Attachment, Decision, DocType, EmailItem
 from classifier.router import Router, RouterConfig
 from config import Settings
-from db import Database, Event, Mailbox, ProcessedMessage, Run, utcnow
+from db import Database, Document, Event, Mailbox, ProcessedMessage, Run, utcnow
 from mailsrc.base import MailboxAuthError, MailSource
 
 log = logging.getLogger(__name__)
@@ -24,32 +28,23 @@ log = logging.getLogger(__name__)
 ProgressFn = Callable[[dict], None]
 
 
-def host_prefix_len(settings: Settings) -> int | None:
-    """Longueur du chemin racine tel que Windows/OneDrive le verra.
-
-    Hors Docker : None → longueur réelle. Sous Docker la racine est /chantiers, mais les
-    fichiers finissent dans CHANTIERS_HOST_PATH côté Windows : c'est cette longueur qui compte.
-    """
-    if not Path("/.dockerenv").exists():
+def _utc_naive(dt: datetime | None) -> datetime | None:
+    if dt is None:
         return None
-    host = settings.chantiers_host_path.strip()
-    if host and (PureWindowsPath(host).is_absolute() or host.startswith("/")):
-        return len(host.rstrip("/\\")) + 1
-    return settings.host_path_prefix_len
+    return dt.astimezone(timezone.utc).replace(tzinfo=None) if dt.tzinfo else dt
 
 
-def build_forward(item: EmailItem, att: Attachment, to: str) -> EmailMessage:
+def build_forward(item_sender: str, item_subject: str, item_date: str, att: Attachment, to: str) -> EmailMessage:
     """Mail de transfert vers la comptabilité (toujours en français)."""
     msg = EmailMessage()
     msg["To"] = to
-    msg["Subject"] = f"TR: {item.subject or att.filename}"
-    date = item.date.strftime("%d/%m/%Y %H:%M") if item.date else "?"
+    msg["Subject"] = f"TR: {item_subject or att.filename}"
     msg.set_content(
         "Bonjour,\n\n"
         f"Veuillez trouver ci-joint le document « {att.filename} »,\n"
-        f"reçu de {item.sender or item.sender_email} le {date}.\n\n"
-        f"Objet d'origine : {item.subject}\n\n"
-        "-- Transfert automatique du système de tri Menuiserie Ghezzi."
+        f"reçu de {item_sender} le {item_date}.\n\n"
+        f"Objet d'origine : {item_subject}\n\n"
+        "-- Transfert automatique du système de tri Menuiserie Ghezzi (après validation)."
     )
     maintype, _, subtype = (att.content_type or "application/octet-stream").partition("/")
     msg.add_attachment(att.data, maintype=maintype or "application", subtype=subtype or "octet-stream",
@@ -69,12 +64,11 @@ class Pipeline:
     def __init__(self, settings: Settings, db: Database):
         self.settings = settings
         self.db = db
-        self.root = settings.chantiers_root
-        self.prefix_len = host_prefix_len(settings)
 
     def _router(self) -> Router:
-        ensure_structure(self.root)
-        index = ChantierIndex.load(self.root, self.settings.aliases_file)
+        index = ChantierIndex.load(self.settings.chantiers_file, self.settings.aliases_file)
+        if not index.chantiers:
+            log.warning("aucun chantier dans %s : tous les documents iront en vérification", self.settings.chantiers_file)
         return Router(index, RouterConfig(
             internal_domain=self.settings.internal_domain,
             compta_fournisseur_email=self.settings.compta_fournisseur_email,
@@ -82,7 +76,7 @@ class Pipeline:
         ))
 
     # ------------------------------------------------------------------- run
-    def run(self, run_id: int, sources: Iterable[MailSource], progress: ProgressFn | None = None) -> Counter:
+    def run(self, run_id: int | None, sources: Iterable[MailSource], progress: ProgressFn | None = None) -> Counter:
         stats: Counter = Counter()
         router = self._router()
         for src in sources:
@@ -111,9 +105,10 @@ class Pipeline:
             return s.scalar(select(ProcessedMessage.id).where(
                 ProcessedMessage.mailbox == mailbox, ProcessedMessage.message_id == message_id)) is not None
 
-    def _handle_message(self, run_id: int, src: MailSource, item: EmailItem, router: Router, stats: Counter) -> None:
+    def _handle_message(self, run_id: int | None, src: MailSource, item: EmailItem, router: Router,
+                        stats: Counter) -> None:
         if self._already_processed(src.name, item.message_id):
-            # Fichiers déjà écrits lors d'un tri interrompu : on termine juste le marquage.
+            # Documents déjà enregistrés lors d'un tri interrompu : on termine juste le marquage.
             src.mark_done(item, manual=False)
             stats["skipped"] += 1
             return
@@ -133,77 +128,62 @@ class Pipeline:
             s.add(ProcessedMessage(mailbox=src.name, message_id=item.message_id))
         stats["messages"] += 1
 
-    def process_item(self, run_id: int, src: MailSource, item: EmailItem, router: Router, stats: Counter) -> bool:
-        """Traite un mail. Retourne True si au moins un élément part en vérification manuelle."""
+    def process_item(self, run_id: int | None, src: MailSource, item: EmailItem, router: Router,
+                     stats: Counter) -> bool:
+        """Enregistre les documents d'un mail. True si au moins un doit être vérifié (chantier inconnu)."""
         manual = False
         for att, decision in router.decide_email(item):
-            stats[decision.status] += 1
             if decision.status == "IGNORED":
+                stats["IGNORED"] += 1
                 self._log(run_id, src.name, item, decision)
                 continue
-            manual |= decision.status == "MANUEL"
             data = att.data if att is not None else item.raw
-
-            if decision.doctype == DocType.PV and decision.status == "OK" and decision.chantier:
-                pv_dir = self.root / decision.chantier / DEST_SUBDIR[DocType.PV]
-                if not dir_has_files(pv_dir):
+            digest = sha256_bytes(data)
+            with self.db.session() as s:
+                if s.scalar(select(Document.id).where(Document.mailbox == src.name, Document.sha256 == digest,
+                                                      Document.review != "rejected")):
+                    # Même fichier déjà proposé pour cette boîte (renvoi, relance…) : pas de doublon à valider.
+                    decision.flags.append("DUPLICATE")
+                    stats["duplicates"] += 1
+                    self._log(run_id, src.name, item, decision, dest=decision.dest_rel or "")
+                    continue
+                if (decision.doctype == DocType.PV and decision.status == "OK" and decision.chantier
+                        and not s.scalar(select(Document.id).where(
+                            Document.chantier == decision.chantier, Document.doctype == DocType.PV.value,
+                            Document.review != "rejected"))):
+                    # Premier PV connu du système pour ce chantier.
                     decision.flags.append("PREMIER_PV")
-
-            result = safe_write(self.root, decision.dest_rel or "", decision.filename, data, self.prefix_len)
-            if result.status == "duplicate":
-                decision.flags.append("DUPLICATE")
-                stats["duplicates"] += 1
-            dest = result.path.relative_to(self.root).as_posix()
-
-            if decision.status == "COMPTA" and decision.forward_to and att is not None and result.status != "duplicate":
-                self._send(src, build_forward(item, att, decision.forward_to), decision)
-            if "PREMIER_PV" in decision.flags and self.settings.tech_alert_email:
-                self._send(src, build_alert(
-                    self.settings.tech_alert_email,
-                    f"[PREMIER PV] {decision.chantier}",
-                    [f"Premier procès-verbal reçu pour le chantier {decision.chantier}.",
-                     f"Fichier : {dest}", f"Expéditeur : {item.sender}", f"Objet : {item.subject}"],
-                ), decision, flag_prefix="ALERT")
-            if "SAV_ALERT" in decision.flags and self.settings.sav_alert_email and result.status != "duplicate":
-                self._send(src, build_alert(
-                    self.settings.sav_alert_email,
-                    f"[SAV] {decision.chantier} — {PurePath(decision.filename).stem}",
-                    [f"Demande SAV reçue pour le chantier {decision.chantier}.",
-                     f"Fichier : {dest}", f"Expéditeur : {item.sender}", f"Objet : {item.subject}"],
-                ), decision, flag_prefix="ALERT")
-
-            self._log(run_id, src.name, item, decision, dest=dest)
+                s.add(Document(
+                    run_id=run_id, mailbox=src.name, message_id=item.message_id, source_id=item.source_id,
+                    received=_utc_naive(item.date),
+                    subject=item.subject, sender=item.sender, kind=decision.kind, filename=decision.filename,
+                    size=len(data), sha256=digest,
+                    content_type=(att.content_type if att is not None else "message/rfc822") or "",
+                    status=decision.status, chantier=decision.chantier,
+                    doctype=decision.doctype.value if decision.doctype else None, score=decision.score,
+                    reason_code=decision.reason_code,
+                    reason_params_json=json.dumps(decision.reason_params, ensure_ascii=False),
+                    flags=",".join(dict.fromkeys(decision.flags)),
+                ))
+            stats[decision.status] += 1
+            manual |= decision.status == "MANUEL"
+            self._log(run_id, src.name, item, decision, dest=decision.dest_rel or "")
         return manual
-
-    def _send(self, src: MailSource, msg: EmailMessage, decision: Decision, flag_prefix: str = "FORWARD") -> None:
-        if not self.settings.forward_enabled:
-            decision.flags.append(f"{flag_prefix}_DRY_RUN")
-            return
-        src.send(msg)
-        decision.flags.append(f"{flag_prefix}_SENT")
 
     # ---------------------------------------------------------------- journal
     def _log(self, run_id: int | None, mailbox: str, item: EmailItem | None, decision: Decision | None, *,
              dest: str = "", status: str | None = None, reason_code: str | None = None,
              params: dict | None = None) -> None:
-        with self.db.session() as s:
-            s.add(Event(
-                run_id=run_id,
-                mailbox=mailbox,
-                message_id=item.message_id if item else "",
-                subject=item.subject if item else "",
-                sender=item.sender if item else "",
-                filename=decision.filename if decision else "",
-                chantier=decision.chantier if decision else None,
-                doctype=decision.doctype.value if decision and decision.doctype else None,
-                dest_path=dest,
-                score=decision.score if decision else 0.0,
-                status=status or (decision.status if decision else "ERROR"),
-                reason_code=reason_code or (decision.reason_code if decision else "error"),
-                reason_params_json=json.dumps(params if params is not None else (decision.reason_params if decision else {}),
-                                              ensure_ascii=False),
-                flags=",".join(dict.fromkeys(decision.flags)) if decision else "",
-            ))
+        log_event(self.db, run_id=run_id, mailbox=mailbox,
+                  message_id=item.message_id if item else "", subject=item.subject if item else "",
+                  sender=item.sender if item else "", filename=decision.filename if decision else "",
+                  chantier=decision.chantier if decision else None,
+                  doctype=decision.doctype.value if decision and decision.doctype else None,
+                  dest=dest, score=decision.score if decision else 0.0,
+                  status=status or (decision.status if decision else "ERROR"),
+                  reason_code=reason_code or (decision.reason_code if decision else "error"),
+                  params=params if params is not None else (decision.reason_params if decision else {}),
+                  flags=decision.flags if decision else [])
 
     def _set_mailbox_status(self, src: MailSource, status: str, detail: str) -> None:
         if src.mailbox_id is None:
@@ -214,6 +194,19 @@ class Pipeline:
                 mb.status = status
                 mb.status_detail = detail
                 mb.last_sync = utcnow()
+
+
+def log_event(db: Database, *, run_id: int | None = None, mailbox: str, message_id: str = "", subject: str = "",
+              sender: str = "", filename: str = "", chantier: str | None = None, doctype: str | None = None,
+              dest: str = "", score: float = 0.0, status: str, reason_code: str, params: dict | None = None,
+              flags: list[str] | None = None) -> None:
+    with db.session() as s:
+        s.add(Event(
+            run_id=run_id, mailbox=mailbox, message_id=message_id, subject=subject, sender=sender,
+            filename=filename, chantier=chantier, doctype=doctype, dest_path=dest, score=score, status=status,
+            reason_code=reason_code, reason_params_json=json.dumps(params or {}, ensure_ascii=False),
+            flags=",".join(dict.fromkeys(flags or [])),
+        ))
 
 
 def finish_run(db: Database, run_id: int, stats: dict, status: str = "done", error: str = "") -> None:

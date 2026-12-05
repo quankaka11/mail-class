@@ -3,22 +3,26 @@
 {% block content %}
 <div class="section-head">
   <h1>{{ t('mailboxes.title') }}</h1>
-  <a class="btn btn-primary" href="/mailboxes/connect">+ {{ t('mailboxes.connect_button') }}</a>
+  <div class="actions">
+    {% if settings.microsoft_enabled %}<a class="btn btn-primary" href="/mailboxes/connect/outlook">+ {{ t('mailboxes.connect_outlook') }}</a>{% endif %}
+    {% if settings.google_enabled %}<a class="btn {{ 'btn-primary' if not settings.microsoft_enabled }}" href="/mailboxes/connect/gmail">+ {{ t('mailboxes.connect_button') }}</a>{% endif %}
+  </div>
 </div>
-<p class="muted">{{ t('mailboxes.intro') }}</p>
+<p class="muted">{{ t('mailboxes.intro_admin' if user.is_admin else 'mailboxes.intro_user', email=user.email) }}</p>
 {% if settings.mail_source == 'local' %}<div class="banner banner-info">{{ t('mailboxes.local_mode') }}</div>{% endif %}
 
 {% if boxes %}
 <div class="table-wrap">
 <table class="table">
   <thead><tr>
-    <th>{{ t('mailboxes.col_email') }}</th><th>{{ t('mailboxes.col_status') }}</th><th>{{ t('mailboxes.col_active') }}</th>
-    <th>{{ t('mailboxes.col_last_sync') }}</th><th>{{ t('mailboxes.col_actions') }}</th>
+    <th>{{ t('mailboxes.col_email') }}</th><th>{{ t('mailboxes.col_provider') }}</th><th>{{ t('mailboxes.col_status') }}</th>
+    <th>{{ t('mailboxes.col_active') }}</th><th>{{ t('mailboxes.col_last_sync') }}</th><th>{{ t('mailboxes.col_actions') }}</th>
   </tr></thead>
   <tbody>
   {% for mb in boxes %}
   <tr>
     <td class="mono">{{ mb.email }}</td>
+    <td>{{ 'Outlook' if mb.provider == 'outlook' else 'Gmail' }}</td>
     <td>
       <span class="badge badge-{{ 'ok' if mb.status == 'ok' else 'error' }}">{{ t('mailboxes.status_' ~ mb.status) }}</span>
       {% if mb.status_detail %}<div class="hint" title="{{ mb.status_detail }}">{{ mb.status_detail[:80] }}</div>{% endif %}
@@ -26,7 +30,7 @@
     <td>{{ t('mailboxes.yes') if mb.active else t('mailboxes.no') }}</td>
     <td class="nowrap">{{ mb.last_sync|localtime if mb.last_sync else t('common.never') }}</td>
     <td class="actions">
-      {% if mb.status != 'ok' %}<a class="btn btn-sm" href="/mailboxes/connect">{{ t('mailboxes.reconnect') }}</a>{% endif %}
+      {% if mb.status != 'ok' %}<a class="btn btn-sm" href="/mailboxes/connect/{{ mb.provider }}">{{ t('mailboxes.reconnect') }}</a>{% endif %}
       <form method="post" action="/mailboxes/{{ mb.id }}/toggle"><button class="btn btn-sm" type="submit">{{ t('mailboxes.disable') if mb.active else t('mailboxes.enable') }}</button></form>
       <form method="post" action="/mailboxes/{{ mb.id }}/delete" data-confirm="{{ t('mailboxes.confirm_remove', email=mb.email) }}"><button class="btn btn-sm btn-danger" type="submit">{{ t('mailboxes.remove') }}</button></form>
     </td>
