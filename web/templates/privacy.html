@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}{{ t('privacy.title') }}{% endblock %}
+{% block content %}
+{% set contact = settings.privacy_contact %}
+<article class="card prose">
+{% if lang == 'vi' %}
+  <h1>Chính sách quyền riêng tư</h1>
+  <p class="muted">Công cụ phân loại thư công trình nội bộ của Menuiserie Ghezzi. Cập nhật: 05/12/2026.</p>
+
+  <h2>1. Dữ liệu được truy cập</h2>
+  <ul>
+    <li><strong>Khi đăng nhập</strong> (Google hoặc Microsoft): địa chỉ email và tên của bạn. Bước này không cấp quyền vào hộp thư.</li>
+    <li><strong>Chỉ khi bạn tự kết nối hộp thư</strong> (quyền Gmail <code>gmail.modify</code> hoặc Microsoft Graph <code>Mail.ReadWrite</code>, <code>Mail.Send</code>):
+      <ul>
+        <li>đọc thư <em>chưa đọc</em> trong hộp thư đến và tệp đính kèm để đề xuất công trình và loại tài liệu;</li>
+        <li>đánh dấu thư đã đọc và gắn nhãn / category (<code>TRIE</code>, <code>A_VERIFIER</code>);</li>
+        <li>gửi thư chuyển tiếp chứng từ kế toán và cảnh báo <strong>từ chính hộp thư của bạn</strong>, chỉ <strong>sau khi bạn duyệt</strong>.</li>
+      </ul>
+    </li>
+  </ul>
+
+  <h2>2. Dữ liệu được lưu</h2>
+  <ul>
+    <li>Email, tên, ngôn ngữ giao diện của bạn.</li>
+    <li>Token truy cập hộp thư (refresh token), được <strong>mã hoá</strong>.</li>
+    <li>Kết quả phân loại: tiêu đề, người gửi, ngày nhận, tên tệp, kích thước, dấu vân tay SHA-256, công trình và loại tài liệu đề xuất/đã duyệt, trạng thái duyệt.</li>
+  </ul>
+  <p><strong>Không lưu</strong> nội dung thư hay nội dung tệp đính kèm. Khi bạn xem trước hoặc tải ZIP, tệp được đọc lại trực tiếp từ hộp thư và không được giữ lại.</p>
+
+  <h2>3. Sử dụng và chia sẻ</h2>
+  <ul>
+    <li>Dữ liệu chỉ dùng để phân loại thư cho chính bạn. Mỗi người dùng chỉ thấy tài liệu của mình; quản trị viên chỉ thấy số liệu tổng.</li>
+    <li>Không bán, không dùng cho quảng cáo, không dùng để huấn luyện mô hình AI, không chia sẻ cho bên thứ ba (ngoài các thư chuyển tiếp bạn đã duyệt).</li>
+    <li>Ứng dụng chạy trên máy do Menuiserie Ghezzi quản lý; kết nối đi qua đường hầm HTTPS của ngrok.</li>
+  </ul>
+  <p>Việc sử dụng và chuyển giao thông tin nhận được từ Google API tuân thủ <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Google API Services User Data Policy</a>, bao gồm các yêu cầu <em>Limited Use</em>.</p>
+
+  <h2>4. Thu hồi quyền và xoá dữ liệu</h2>
+  <ul>
+    <li>Trang <strong>Hộp thư</strong> → <strong>Xoá</strong>: xoá token, hệ thống không còn truy cập hộp thư của bạn.</li>
+    <li>Thu hồi ở phía nhà cung cấp: <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">tài khoản Google</a> hoặc <a href="https://myapps.microsoft.com" target="_blank" rel="noopener">tài khoản Microsoft</a>.</li>
+    <li>Muốn xoá cả lịch sử phân loại: liên hệ quản trị viên{% if contact %} tại <a href="mailto:{{ contact }}">{{ contact }}</a>{% endif %}.</li>
+  </ul>
+
+{% elif lang == 'en' %}
+  <h1>Privacy policy</h1>
+  <p class="muted">Internal site-mail sorting tool of Menuiserie Ghezzi. Last updated: 5 December 2026.</p>
+
+  <h2>1. Data accessed</h2>
+  <ul>
+    <li><strong>When you sign in</strong> (Google or Microsoft): your email address and name. Signing in grants no mailbox access.</li>
+    <li><strong>Only if you connect your mailbox yourself</strong> (Gmail <code>gmail.modify</code> or Microsoft Graph <code>Mail.ReadWrite</code>, <code>Mail.Send</code>):
+      <ul>
+        <li>read <em>unread</em> inbox messages and their attachments to propose a site and document type;</li>
+        <li>mark messages as read and apply a label / category (<code>TRIE</code>, <code>A_VERIFIER</code>);</li>
+        <li>send accounting forwards and alerts <strong>from your own mailbox</strong>, only <strong>after you validate</strong> them.</li>
+      </ul>
+    </li>
+  </ul>
+
+  <h2>2. Data stored</h2>
+  <ul>
+    <li>Your email, name and interface language.</li>
+    <li>The mailbox access token (refresh token), <strong>encrypted</strong>.</li>
+    <li>Sorting results: subject, sender, received date, file name, size, SHA-256 fingerprint, proposed/validated site and document type, review status.</li>
+  </ul>
+  <p>Email bodies and attachment contents are <strong>not stored</strong>. When you preview or download a ZIP, files are re-read directly from your mailbox and not kept.</p>
+
+  <h2>3. Use and sharing</h2>
+  <ul>
+    <li>Data is used only to sort your own mail. Each user sees only their own documents; administrators see totals only.</li>
+    <li>No selling, no advertising, no AI model training, no sharing with third parties (other than the forwards you validated).</li>
+    <li>The application runs on a machine managed by Menuiserie Ghezzi; connections go through an ngrok HTTPS tunnel.</li>
+  </ul>
+  <p>Use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Google API Services User Data Policy</a>, including the <em>Limited Use</em> requirements.</p>
+
+  <h2>4. Revoking access and deleting data</h2>
+  <ul>
+    <li><strong>Mailboxes</strong> page → <strong>Remove</strong>: deletes the token; the system can no longer access your mailbox.</li>
+    <li>Revoke at the provider: <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Google account</a> or <a href="https://myapps.microsoft.com" target="_blank" rel="noopener">Microsoft account</a>.</li>
+    <li>To delete your sorting history as well, contact the administrator{% if contact %} at <a href="mailto:{{ contact }}">{{ contact }}</a>{% endif %}.</li>
+  </ul>
+
+{% else %}
+  <h1>Politique de confidentialité</h1>
+  <p class="muted">Outil interne de tri des mails de chantier de Menuiserie Ghezzi. Mise à jour : 5 décembre 2026.</p>
+
+  <h2>1. Données consultées</h2>
+  <ul>
+    <li><strong>À la connexion</strong> (Google ou Microsoft) : votre adresse e-mail et votre nom. La connexion ne donne aucun accès à la boîte mail.</li>
+    <li><strong>Uniquement si vous reliez vous-même votre boîte</strong> (Gmail <code>gmail.modify</code> ou Microsoft Graph <code>Mail.ReadWrite</code>, <code>Mail.Send</code>) :
+      <ul>
+        <li>lecture des messages <em>non lus</em> de la boîte de réception et de leurs pièces jointes, pour proposer un chantier et un type de document ;</li>
+        <li>marquage comme lu et ajout d'un libellé / d'une catégorie (<code>TRIE</code>, <code>A_VERIFIER</code>) ;</li>
+        <li>envoi des transferts comptables et des alertes <strong>depuis votre propre boîte</strong>, uniquement <strong>après votre validation</strong>.</li>
+      </ul>
+    </li>
+  </ul>
+
+  <h2>2. Données conservées</h2>
+  <ul>
+    <li>Votre e-mail, votre nom et la langue de l'interface.</li>
+    <li>Le jeton d'accès à la boîte (refresh token), <strong>chiffré</strong>.</li>
+    <li>Les résultats du tri : objet, expéditeur, date de réception, nom de fichier, taille, empreinte SHA-256, chantier et type proposés/validés, état de la validation.</li>
+  </ul>
+  <p>Le contenu des mails et des pièces jointes <strong>n'est pas conservé</strong>. Pour un aperçu ou un ZIP, les fichiers sont relus directement dans votre boîte, puis ne sont pas gardés.</p>
+
+  <h2>3. Utilisation et partage</h2>
+  <ul>
+    <li>Les données servent uniquement à trier vos propres mails. Chaque utilisateur ne voit que ses documents ; les administrateurs ne voient que des totaux.</li>
+    <li>Aucune vente, aucune publicité, aucun entraînement de modèle d'IA, aucun partage avec des tiers (hors transferts que vous avez validés).</li>
+    <li>L'application tourne sur une machine gérée par Menuiserie Ghezzi ; les connexions passent par un tunnel HTTPS ngrok.</li>
+  </ul>
+  <p>L'utilisation et le transfert des informations reçues des API Google respectent la <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Google API Services User Data Policy</a>, y compris les exigences <em>Limited Use</em>.</p>
+
+  <h2>4. Révocation et suppression</h2>
+  <ul>
+    <li>Page <strong>Boîtes mail</strong> → <strong>Supprimer</strong> : efface le jeton ; le système n'a plus accès à votre boîte.</li>
+    <li>Révocation chez le fournisseur : <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">compte Google</a> ou <a href="https://myapps.microsoft.com" target="_blank" rel="noopener">compte Microsoft</a>.</li>
+    <li>Pour supprimer aussi l'historique de tri, contactez l'administrateur{% if contact %} : <a href="mailto:{{ contact }}">{{ contact }}</a>{% endif %}.</li>
+  </ul>
+{% endif %}
+</article>
+{% endblock %}

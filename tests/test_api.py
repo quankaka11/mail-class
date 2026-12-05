@@ -49,6 +49,18 @@ def test_requires_login_when_auth_enabled(make_settings):
         assert client.get("/docs").status_code == 401
 
 
+def test_privacy_page_is_public(make_settings):
+    settings = make_settings(auth_disabled=False, google_client_id="id", google_client_secret="secret",
+                             allowed_domains="ghezzimenuiserie.fr", admin_emails="admin@ghezzimenuiserie.fr")
+    with _client(settings) as client:
+        for lang, title in (("fr", "Politique de confidentialité"), ("vi", "Chính sách quyền riêng tư"),
+                            ("en", "Privacy policy")):
+            r = client.get(f"/privacy?lang={lang}", follow_redirects=False)
+            assert r.status_code == 200 and title in r.text and "Limited Use" in r.text
+            assert "admin@ghezzimenuiserie.fr" in r.text
+        assert 'href="/privacy"' in client.get("/login").text
+
+
 def test_login_page_shows_configured_providers(make_settings):
     settings = make_settings(auth_disabled=False, ms_client_id="ms-id", ms_client_secret="ms-secret",
                              google_client_id="", google_client_secret="", allowed_domains="ghezzimenuiserie.fr")

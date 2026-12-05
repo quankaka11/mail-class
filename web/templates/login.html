@@ -16,6 +16,7 @@
     {{ t('login.button') }}
   </a>
   {% endif %}
-  <p class="hint">{{ t('login.note') }}</p>
+  <p class="hint">{{ t('login.note_open') if settings.open_signup else t('login.note') }}</p>
+  <p class="hint"><a href="/privacy">{{ t('login.privacy_link') }}</a></p>
 </section>
 {% endblock %}

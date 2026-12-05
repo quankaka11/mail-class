@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     allowed_domains: str = ""
     allowed_emails: str = ""
     admin_emails: str = ""
+    # Adresse de contact affichée sur /privacy (vide = premier ADMIN_EMAILS).
+    contact_email: str = ""
 
     # --- Microsoft (Entra ID / Outlook) ---
     ms_client_id: str = ""
@@ -134,6 +136,10 @@ class Settings(BaseSettings):
     @property
     def ms_allowed_tenant_ids_list(self) -> list[str]:
         return _split_csv(self.ms_allowed_tenant_ids)
+
+    @property
+    def privacy_contact(self) -> str:
+        return self.contact_email.strip() or next(iter(self.admin_emails_list), "")
 
     @property
     def google_enabled(self) -> bool:

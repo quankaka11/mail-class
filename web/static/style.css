@@ -188,6 +188,12 @@ input, select {
 /* ---- connexion ---- */
 .login-card { max-width: 420px; margin: 3rem auto; text-align: center; display: grid; gap: 1rem; }
 
+/* ---- confidentialité ---- */
+.prose { max-width: 760px; margin: 1.5rem auto; line-height: 1.6; }
+.prose ul { padding-left: 1.25rem; }
+.prose li { margin: .25rem 0; }
+.prose code { font-size: .85em; }
+
 @media (max-width: 720px) {
   .topbar { gap: .6rem; }
   .topbar-right { margin-left: 0; width: 100%; justify-content: space-between; }
