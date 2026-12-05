@@ -2,76 +2,63 @@
 
 🇫🇷 Français (cette page) · 🇻🇳 [Tiếng Việt](README.md) · 🇬🇧 [English](README.en.md)
 
-Application web qui lit la boîte Gmail et range chaque pièce jointe dans le bon dossier chantier (OneDrive). Les documents comptables sont transmis à la comptabilité. Ce qui n'est pas identifié avec certitude est mis de côté pour vérification. Les règles suivent [docs/rule.md](docs/rule.md). Cette version n'utilise pas encore de LLM.
+Application web qui aide chaque utilisateur à trier ses propres mails de chantier.
+
+1. L'utilisateur se connecte avec **Microsoft (Outlook)** ou **Google (Gmail)** et relie sa propre boîte.
+2. Pour chaque pièce jointe des mails non lus, le système propose un **chantier et un dossier**, selon les règles de [docs/rule.md](docs/rule.md).
+3. Dans **À valider**, l'utilisateur prévisualise, corrige si besoin, puis valide.
+4. Il télécharge un **ZIP** qui reproduit l'arborescence (`HOTEL MERCURE_ME/060_CORRESPONDANCES/PV/…`) et l'extrait dans son dossier Chantiers.
+5. Les documents comptables sont transférés **après validation**, depuis la boîte de l'utilisateur.
+
+**Aucun document n'est stocké sur le PC qui fait tourner le système.** Seuls les résultats du tri et des jetons chiffrés y sont conservés ; les fichiers sont relus dans la boîte mail au moment de l'aperçu ou du téléchargement. Chacun ne voit que ses propres documents. Les administrateurs gèrent la configuration et ne voient que des totaux.
 
 ---
 
-## A. Développeur : préparation (une seule fois)
+## A. Développeur : préparation (une seule fois, avec SES comptes)
 
-### A1. Google OAuth
+### A1. Google (optionnel)
 
-1. Sur <https://console.cloud.google.com/>, créez un projet (ex. `tri-ghezzi`).
-2. Dans **APIs & Services → Library**, activez **Gmail API**.
-3. Dans **OAuth consent screen** :
-   - Type **External** (fonctionne avec Gmail personnel et Google Workspace).
-   - Ajoutez les scopes `openid`, `userinfo.email`, `userinfo.profile` et `gmail.modify`.
-   - Cliquez **Publish app**. En statut *Testing*, le jeton expire au bout de 7 jours et la boîte doit être reconnectée. Une application non vérifiée fonctionne quand même : un écran d'avertissement s'affiche et l'usage est limité à moins de 100 utilisateurs.
-   - En Google Workspace, l'administrateur du domaine peut devoir autoriser l'application dans *Sécurité → Commandes des API*.
-4. Dans **Credentials → OAuth client ID** :
-   - Type **Web application**.
-   - Redirect URI : `https://<NGROK_DOMAIN>/auth/callback`. Ajoutez aussi `http://localhost:5000/auth/callback` pour un usage sur le PC lui-même.
-   - Récupérez l'identifiant et le secret. Mettez-les dans `.env`, ou placez le fichier JSON téléchargé dans `data/credentials.json`.
+1. Créez un projet Google Cloud et activez **Gmail API**.
+2. Configurez l'écran de consentement :
+   - Type External.
+   - Scopes `openid`, `userinfo.email`, `userinfo.profile` et `gmail.modify`.
+   - Cliquez **Publish app**. En mode *Testing*, le jeton expire au bout de 7 jours.
+3. Créez un client OAuth *Web application*, avec le redirect URI `https://<NGROK_DOMAIN>/auth/callback`.
 
-> Google refuse les adresses IP du réseau local (`http://192.168.x.x`). C'est pour cela que l'application passe par ngrok, qui fournit un domaine HTTPS fixe.
+### A2. Microsoft (Outlook / Microsoft 365)
 
-### A2. ngrok
+1. Connectez-vous sur <https://entra.microsoft.com> avec **n'importe quel compte Microsoft du développeur**. Aucun droit d'administration chez Ghezzi n'est nécessaire.
+2. Créez une nouvelle inscription d'application :
+   - Type de comptes : **comptes de tout annuaire organisationnel et comptes Microsoft personnels**.
+   - URI de redirection (Web) : `https://<NGROK_DOMAIN>/auth/microsoft/callback`.
+3. Dans **Certificats et secrets**, créez un secret et copiez sa **Valeur** dans `MS_CLIENT_SECRET`. Notez la date d'expiration.
+4. Copiez l'*ID d'application* dans `MS_CLIENT_ID` et gardez `MS_TENANT=common`.
+5. Dans **Autorisations d'API**, ajoutez les autorisations Microsoft Graph déléguées `User.Read`, `Mail.ReadWrite`, `Mail.Send`, `offline_access`, `openid`, `profile` et `email`.
 
-Créez un compte sur <https://dashboard.ngrok.com>, puis :
-1. Dans **Domains**, copiez le domaine **attribué automatiquement** au compte (ex. `xxxx-yyyy-zzzz.ngrok-free.dev`). L'offre gratuite ne permet pas de choisir le nom : un nom choisi provoque `ERR_NGROK_313`.
-2. Utilisez ce domaine pour `NGROK_DOMAIN`, pour `APP_BASE_URL=https://…` et pour le redirect URI Google (`https://…/auth/callback`).
-3. **Authtoken** : si ngrok est déjà connecté sur ce PC (`ngrok config add-authtoken …`), laissez `NGROK_AUTHTOKEN` vide. `start.bat` reprend ce token et le transmet au conteneur, qui ne peut pas lire lui-même la configuration ngrok du PC. Sinon, copiez l'**Authtoken** du tableau de bord ngrok.
+Si un utilisateur voit « Approbation de l'administrateur requise », c'est la politique de **son** entreprise. Son administrateur Microsoft 365 approuve une seule fois, pour toute l'entreprise, via `https://login.microsoftonline.com/<tenant>/adminconsent?client_id=<MS_CLIENT_ID>`.
+
+### A3. ngrok
+
+1. Dans **Domains**, copiez le domaine attribué par ngrok (l'offre gratuite ne permet pas de le choisir).
+2. Utilisez-le pour `NGROK_DOMAIN`, pour `APP_BASE_URL` et pour les redirect URI.
+3. Le token et le domaine doivent appartenir au **même compte** ngrok.
+
+### A4. Liste des chantiers
+
+Éditez `rules/chantiers.yaml` : un chantier par ligne, avec exactement le nom du dossier OneDrive. Les alias sont dans `rules/aliases.yaml`. Les deux fichiers sont relus à chaque tri, sans redémarrage.
 
 ---
 
-## B. Utilisateur : installation et démarrage
+## B. Exploitation
 
-1. Installez **Docker Desktop** : <https://www.docker.com/products/docker-desktop/>. Ouvrez-le une fois et attendez l'indication *Engine running*.
-2. Double-cliquez sur **`start.bat`**.
-   - La première fois, le fichier `.env` s'ouvre dans le Bloc-notes. Remplissez-le avec les valeurs fournies, **enregistrez**, fermez le Bloc-notes, puis relancez `start.bat`.
-   - La première construction prend quelques minutes.
-   - Le navigateur s'ouvre ensuite automatiquement.
-3. Connectez-vous avec Google.
-4. Un administrateur va dans **Boîtes mail → Connecter une boîte Gmail** et choisit le compte de l'accueil.
-5. Cliquez **▶️ Lancer le tri maintenant**, ou laissez le tri automatique tourner toutes les `POLL_INTERVAL_MIN` minutes.
+- **Première fois :** lancez `start.bat`.
+- **Ensuite :** rien à faire, les conteneurs redémarrent avec Docker Desktop. Après un arrêt ou une modification de `.env`, lancez `docker compose up -d`.
 
-| Script | Rôle |
-|---|---|
-| `start.bat` | Vérifie Docker et `.env`, construit et démarre l'application |
-| `stop.bat` | Arrête l'application |
-| `update.bat` | Met à jour (`git pull` puis reconstruction) |
-| `logs.bat` | Affiche les journaux techniques (à envoyer au développeur en cas de problème) |
-| `demo.bat` | Crée 15 mails de démonstration (avec `MAIL_SOURCE=local`) |
-
-La langue se change avec les boutons **FR | VI | EN**, en haut à droite.
-
-**Vrai dossier OneDrive :** dans `.env`, indiquez le dossier en utilisant des `/` :
-
-```
-CHANTIERS_HOST_PATH=C:/Users/Stacy/OneDrive - Ghezzi/Chantiers
-```
-
-Relancez ensuite `start.bat`.
-
-**Test sans Google :** mettez les valeurs suivantes dans `.env` :
-
-```
-MAIL_SOURCE=local
-AUTH_DISABLED=true
-COMPOSE_PROFILES=
-APP_BASE_URL=http://localhost:5000
-```
-
-Lancez ensuite `start.bat`, puis `demo.bat`, puis cliquez sur *Lancer le tri*.
+Côté utilisateur :
+1. Se connecter.
+2. Aller dans **Boîtes mail → Connecter ma boîte**.
+3. Lancer le tri, puis ouvrir **À valider** : aperçu 👁, correction, **Valider**.
+4. Télécharger le ZIP avec **⬇ Télécharger les nouveaux**, puis l'extraire dans le dossier Chantiers.
 
 ---
 
@@ -79,11 +66,9 @@ Lancez ensuite `start.bat`, puis `demo.bat`, puis cliquez sur *Lancer le tri*.
 
 | Symptôme | Solution |
 |---|---|
-| Docker non démarré | Ouvrez Docker Desktop, attendez *Engine running*, relancez `start.bat` |
-| `Configuration invalide` | Corrigez la ligne indiquée dans `.env` |
-| `redirect_uri_mismatch` | L'URI déclarée dans Google Cloud doit être exactement `APP_BASE_URL` + `/auth/callback` |
-| `ERR_NGROK_105` / `ERR_NGROK_313` | Token ngrok invalide / nom de domaine non attribué : laissez `NGROK_AUTHTOKEN` vide (token du PC) et utilisez le domaine de la page **Domains** |
-| Page ngrok « You are about to visit… » | Avertissement de l'offre gratuite : cliquez **Visit Site** |
-| Retour à la page de connexion après login | Ouvrez toujours l'adresse `APP_BASE_URL`, sans mélanger localhost et le domaine ngrok |
-| Boîte « Reconnexion requise » | Le jeton a expiré (voir *Publish app* en A1). Cliquez **Reconnecter** |
-| Les mails compta ne partent pas | `FORWARD_ENABLED=false` par défaut (simulation). Passez à `true` une fois validé |
+| `redirect_uri_mismatch` / `AADSTS50011` | L'URI doit être exactement `APP_BASE_URL` + `/auth/callback` (Google) ou `/auth/microsoft/callback` (Microsoft) |
+| `AADSTS7000215` | Mauvais secret : copiez la *Valeur*, pas l'*ID* |
+| « Approbation administrateur requise » | Consentement de l'administrateur de l'entreprise de l'utilisateur (voir A2) |
+| `ERR_NGROK_105` / `313` / `320` | Token invalide, ou domaine non attribué à ce compte ngrok |
+| `_NON_INCLUS.txt` dans le ZIP | Le mail d'origine a été supprimé de la boîte |
+| Pas de mail envoyé à la compta | `FORWARD_ENABLED=false` (simulation) par défaut |
