@@ -3,3 +3,16 @@
 venv/
 
 docs/
+
+credentials.json
+token.json
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Données locales (base, secrets, dossiers de test)
+data/
+mock_onedrive/
+sample_inbox/
