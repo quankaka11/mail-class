@@ -155,8 +155,18 @@ class Settings(BaseSettings):
     def db_url(self) -> str:
         return f"sqlite:///{(self.data_dir / 'app.db').as_posix()}"
 
+    @property
+    def open_signup(self) -> bool:
+        """ALLOWED_DOMAINS=* (ou ALLOWED_EMAILS=*) : tout compte Google/Microsoft peut se connecter.
+        Les données restent cloisonnées par utilisateur (chacun ne voit que ses propres boîtes)."""
+        return "*" in self.allowed_domains_list or "*" in self.allowed_emails_list
+
     def is_email_allowed(self, email: str) -> bool:
         email = email.strip().lower()
+        if not email or "@" not in email:
+            return False
+        if self.open_signup:
+            return True
         if email in self.allowed_emails_list or email in self.admin_emails_list:
             return True
         domain = email.rsplit("@", 1)[-1]
@@ -183,7 +193,8 @@ class Settings(BaseSettings):
             if bool(self.ms_client_id) != bool(self.ms_client_secret):
                 errors.append("MS_CLIENT_ID et MS_CLIENT_SECRET doivent être renseignés ensemble.")
             if not (self.allowed_domains_list or self.allowed_emails_list or self.admin_emails_list):
-                errors.append("Renseignez ALLOWED_DOMAINS et/ou ALLOWED_EMAILS : sinon personne ne peut se connecter.")
+                errors.append("Renseignez ALLOWED_DOMAINS et/ou ALLOWED_EMAILS (ou * pour tout le monde) : "
+                              "sinon personne ne peut se connecter.")
         if self.ngrok_enabled:
             domain = self.ngrok_domain.strip().removeprefix("https://").removeprefix("http://").strip("/")
             if not self.is_https:

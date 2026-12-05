@@ -211,3 +211,15 @@ def test_config_ngrok_domain_must_match_base_url(make_settings):
 def test_config_requires_allowlist(make_settings):
     with pytest.raises(ConfigError):
         make_settings(auth_disabled=False, google_client_id="id", google_client_secret="s").validate_runtime()
+
+
+def test_allowlist_wildcard_opens_signup(make_settings):
+    closed = make_settings(allowed_domains="ghezzimenuiserie.fr", allowed_emails="", admin_emails="")
+    assert closed.is_email_allowed("a.b@ghezzimenuiserie.fr")
+    assert not closed.is_email_allowed("someone@gmail.com")
+    opened = make_settings(auth_disabled=False, google_client_id="id", google_client_secret="s",
+                           allowed_domains="*", allowed_emails="", admin_emails="")
+    opened.validate_runtime()
+    assert opened.is_email_allowed("someone@gmail.com")
+    assert not opened.is_email_allowed("")
+    assert not opened.is_admin("someone@gmail.com")
